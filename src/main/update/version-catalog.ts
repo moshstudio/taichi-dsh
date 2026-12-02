@@ -4,10 +4,10 @@ import { PRODUCTION_GATEWAY_URL } from '../development-environment'
 export type { AvailableRelease }
 
 /**
- * Desktop update policy, crash uploads, and generic feeds use the account gateway.
- * `/v1/updates/check` and `/v1/crash` stay on the API router. Installer metadata
- * stays under `/updates/`, and a policy feed must match that exact archive URL.
- * Admin UI lives under `/lundan`, separate from crash ingestion.
+ * Desktop update policy, crash uploads, and the version index use the account
+ * gateway. `/v1/updates/check` and `/v1/crash` stay on the API router. Policy
+ * `feedUrl` and index `archiveUrl` may point at any trusted HTTPS generic feed
+ * (gateway archive, OSS, GitHub, Cloudflare, …). Admin UI lives under `/lundan`.
  */
 let updateOrigin = PRODUCTION_GATEWAY_URL
 
@@ -49,18 +49,42 @@ export function archiveFeedUrl(version: string): string {
   return `${updateOrigin}/updates/archive/${version}/`
 }
 
+/**
+ * Generic installer feed directory from policy or versions.json. HTTPS only;
+ * no credentials, query, or hash; pathname must end with `/`.
+ */
+export function isTrustedUpdateFeedUrl(candidate: unknown): candidate is string {
+  if (typeof candidate !== 'string') return false
+  let url: URL
+  try {
+    url = new URL(candidate)
+  } catch {
+    return false
+  }
+  if (url.protocol !== 'https:') return false
+  if (url.username || url.password || url.search || url.hash) return false
+  if (!url.pathname.endsWith('/')) return false
+  return `${url.origin}${url.pathname}` === candidate
+}
+
+/** macOS user installs download this DMG from a trusted feed; they do not use the updater ZIP. */
+export function macInstallerUrlFromFeed(feedUrl: string, arch: string): string | undefined {
+  if (!isTrustedUpdateFeedUrl(feedUrl) || (arch !== 'arm64' && arch !== 'x64')) return undefined
+  return `${feedUrl}taichi-dsh-mac-${arch}.dmg`
+}
+
 /** Semver without build metadata, safe to place in an archive path segment. */
 function isArchiveVersion(value: string): boolean {
   return /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value)
 }
 
-/** macOS user installs download this DMG; they do not use the updater ZIP. */
+/** Gateway-origin helper kept for tests and default archive paths. Prefer policy/index feeds. */
 export function macInstallerDownloadUrl(version: string, arch: string): string | undefined {
   if (!isArchiveVersion(version) || (arch !== 'arm64' && arch !== 'x64')) return undefined
-  return `${archiveFeedUrl(version)}dsh-desktop-mac-${arch}.dmg`
+  return macInstallerUrlFromFeed(archiveFeedUrl(version), arch)
 }
 
-/** True only for the DMG this process would open for the current update origin. */
+/** True only for a DMG built from a trusted HTTPS feed with the expected file name. */
 export function isTrustedMacInstallerUrl(candidate: string): boolean {
   let url: URL
   try {
@@ -68,16 +92,13 @@ export function isTrustedMacInstallerUrl(candidate: string): boolean {
   } catch {
     return false
   }
+  if (url.protocol !== 'https:') return false
   if (url.username || url.password || url.search || url.hash) return false
-  const match = url.pathname.match(/\/updates\/archive\/([^/]+)\/dsh-desktop-mac-(arm64|x64)\.dmg$/)
+  const match = url.pathname.match(/^(.*)\/taichi-dsh-mac-(arm64|x64)\.dmg$/)
   if (!match) return false
-  let version: string
-  try {
-    version = decodeURIComponent(match[1] ?? '')
-  } catch {
-    return false
-  }
-  const expected = macInstallerDownloadUrl(version, match[2] ?? '')
+  const feedPath = `${match[1] ?? ''}/`
+  const feedUrl = `${url.origin}${feedPath}`
+  const expected = macInstallerUrlFromFeed(feedUrl, match[2] ?? '')
   return expected === `${url.origin}${url.pathname}`
 }
 
@@ -151,8 +172,7 @@ function isRelease(value: unknown): value is AvailableRelease {
     record.version.length > 0 &&
     typeof record.tag === 'string' &&
     record.tag.length > 0 &&
-    typeof record.archiveUrl === 'string' &&
-    record.archiveUrl.length > 0
+    isTrustedUpdateFeedUrl(record.archiveUrl)
   )
 }
 

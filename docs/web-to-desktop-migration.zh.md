@@ -11,7 +11,7 @@
 | 运行方式 | 默认 `DSH_HOME` |
 | --- | --- |
 | 网页版 `npx @deepseek-ai/dsh web` | `~/.dsh` |
-| DSH Desktop | `{Electron userData}/harness`（macOS 约为 `~/Library/Application Support/dsh-desktop/harness`） |
+| 太极-dsh | `{Electron userData}/harness`（macOS 约为 `~/Library/Application Support/taichi-dsh/harness`） |
 
 两边会话、设置、密钥、工作区 registry、Preset、Skill、插件清单格式兼容。桌面端打开后像「全新安装」，是因为从未读取 `~/.dsh`。
 

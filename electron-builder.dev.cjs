@@ -13,19 +13,19 @@ module.exports = {
     productName: '太极-dsh Dev',
     dshDesktopChannel: 'development'
   },
-  artifactName: 'dsh-desktop-dev-${os}-${arch}.${ext}',
+  artifactName: 'taichi-dsh-dev-${os}-${arch}.${ext}',
   win: {
     ...packageJson.build.win,
-    executableName: 'taichi-dsh Dev'
+    executableName: 'taichi-dsh-dev'
   },
   linux: {
     ...packageJson.build.linux,
     executableName: 'taichi-dsh-dev',
-    artifactName: 'dsh-desktop-dev-linux-${arch}-${version}.${ext}'
+    artifactName: 'taichi-dsh-dev-linux-${arch}-${version}.${ext}'
   },
   nsis: {
     ...packageJson.build.nsis,
-    artifactName: 'dsh-desktop-dev-windows-${arch}-setup.${ext}'
+    artifactName: 'taichi-dsh-dev-windows-${arch}-setup.${ext}'
   },
   publish: null
 }

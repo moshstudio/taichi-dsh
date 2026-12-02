@@ -23,9 +23,9 @@
 
 ## 下载与更新
 
-已安装的 macOS、Windows 包会自动检查更新。发布流程可以把新版本先按比例放开，再扩大到全部安装。
+已安装的 macOS、Windows 包会自动检查更新。未签名发布也会写入更新源并先按比例放开，再扩大到全部安装。操作步骤见 [未签名更新指引](docs/unsigned-update-guide.zh.md)。
 
-Windows 在你同意后下载安装包并重启升级。macOS 打开对应安装包的下载链接，不在应用内替换。已发布的安装包也会出现在 [GitHub Releases](https://github.com/moshstudio/dsh-desktop/releases)。没有代码签名证书时，在 Actions 里选择 `unsigned`、平台 `all` 并填写版本号，流水线会打生产身份的未签名安装包并自动创建 GitHub Release；macOS 与 Windows 可能会提示未知发布者。问题与贡献请使用 [Issues](https://github.com/moshstudio/dsh-desktop/issues)。
+Windows 在你同意后下载安装包并重启升级。macOS 打开对应安装包的下载链接，不在应用内替换。已发布的安装包也会出现在 [GitHub Releases](https://github.com/moshstudio/dsh-desktop/releases)。没有代码签名证书时，在 Actions 里选择 `unsigned`、平台 `all` 并填写版本号；macOS 与 Windows 可能会提示未知发布者。问题与贡献请使用 [Issues](https://github.com/moshstudio/dsh-desktop/issues)。
 
 ## 太极-dsh 带来了什么
 

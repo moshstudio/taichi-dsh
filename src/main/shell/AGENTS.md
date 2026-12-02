@@ -3,7 +3,7 @@
 继承 `src/main/AGENTS.md`。这里是按官方 Desktop 移植的 Electron 主进程，也是正式包入口。`npm run build` 打进 `out/main/index.js`，应用身份是 `io.taichi.dsh`，显示名称是 `太极-dsh`。正式包的用户数据目录固定为 `taichi-dsh`；未打包启动和带 `dshDesktopChannel=development` 的开发包使用 `taichi-dsh-dev`。
 
 - 不导入官方强制更新。产品更新使用 `update/update-manager`：安装包里才会自动检查。Windows 同意后才下载并重启安装；macOS 只打开对应安装包下载链接，不在应用内替换。可以跳过一个版本；历史版本在 Windows 上走安装器，在 macOS 上同样打开下载链接。当前包不代码签名，Windows 关闭 Authenticode 校验，完整性依赖 HTTPS 和 generic feed 的 sha512。正式包在单实例锁成功且语言校准结束后、注册更新处理程序之前调用 `initializeDesktopUpdateService`，只创建更新策略服务，不附带故障诊断。开发通道不调用它。致命失败交给 `recovery/fatal-entry`，不导入官方恢复对话框。
-- `DSH_HOME` 由组装处传入，取 `userData/harness`。正式包的 `userData` 是 `dsh-desktop`，所以现有会话在 `dsh-desktop/harness`。不调用会落到 `~/.dsh` 的默认解析。Host 环境同时写入 `DSH_VERSION`，值是当前安装的 `@deepseek-ai/dsh` 版本。皮肤市场从这里识别宿主；壳包名不是官方 Desktop，从 `host.js` 向上找不到该版本。读不到合法 semver 时删掉继承来的 `DSH_VERSION`，不用桌面壳版本冒充。
+- `DSH_HOME` 由组装处传入，取 `userData/harness`。正式包的 `userData` 是 `taichi-dsh`，所以现有会话在 `taichi-dsh/harness`。不调用会落到 `~/.dsh` 的默认解析。Host 环境同时写入 `DSH_VERSION`，值是当前安装的 `@deepseek-ai/dsh` 版本。皮肤市场从这里识别宿主；壳包名不是官方 Desktop，从 `host.js` 向上找不到该版本。读不到合法 semver 时删掉继承来的 `DSH_VERSION`，不用桌面壳版本冒充。
 - 对版本敏感的上游类型和调用集中到 `upstream-api.ts`。该文件还没有；新增这类调用时先建它，不要散落到各个模块。
 - 窗口保持 `contextIsolation`、sandbox、`webSecurity`，`nodeIntegration` 关闭。
 - Host 尚未给出认证 Cookie 时，应用请求返回 503，不转发。Host 离开就绪后清掉这一次的启动注入和 Cookie；页面再取启动数据时不会拿到上一次的注入，失败的那次刷新也不会把已经离开的注入交回去。

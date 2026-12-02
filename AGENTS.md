@@ -8,6 +8,19 @@ DSH Desktop 是 Electron 宿主，复用 Harness runtime 和 Web UI。保持这�
 
 设计与评审优先回答四个问题：能力属于哪个进程；失败后用户数据能否恢复；上游升级后能否继续加载；目标平台的安装包是否包含并能运行这项能力。代码风格服务于这些边界。
 
+### 产品命名
+
+「DSH Desktop」只指本仓库工程。产品品牌与机器标识分开，同一用途不要混用：
+
+| 场景 | 正式版 | 开发版 |
+| --- | --- | --- |
+| 给人看：菜单、关于、托盘、Release 标题、`productName` | `太极-dsh` | `太极-dsh Dev` |
+| 机器标识：`userData`、安装包文件名、可执行文件、更新 URL | `taichi-dsh` | `taichi-dsh-dev` |
+| Bundle ID | `io.taichi.dsh` | `io.taichi.dsh.dev` |
+| 仓库、npm 包、插件包名、IPC | `dsh-desktop` 及现有 `dsh-desktop-*` | 不改 |
+
+macOS `.app` 跟随 `productName`（`太极-dsh.app`）。描述现行身份时按这张表；历史记录保留当时的名称。
+
 涉及 Harness 定制、宿主插件或第三方补丁时，先阅读 [Patch 与 Plugin 规范](docs/patch-plugin-contract.md)：选型、slot 兼容性和组合验证在此统一定义。
 
 | 目录 | 职责 / 专项规则 |

@@ -29,11 +29,11 @@ import {
   writeSkippedVersion
 } from './skipped-version'
 import {
-  archiveFeedUrl,
   compareVersions,
   fetchAvailableReleases,
   isTrustedMacInstallerUrl,
-  macInstallerDownloadUrl,
+  isTrustedUpdateFeedUrl,
+  macInstallerUrlFromFeed,
   setDesktopUpdateOrigin,
   stableFeedUrl,
   type VersionIndexRequest
@@ -68,6 +68,7 @@ let manualCheckRequested = false
 let presentationId = 0
 let pendingDowngrade = false
 let selectedUpdateVersion: string | undefined
+let selectedFeedUrl: string | undefined
 let rollbackLedger: ApplicationRollback | undefined
 let rollbackPromise: Promise<UpdateStatus> | undefined
 let rollbackTarget: string | undefined
@@ -246,6 +247,7 @@ export async function checkForUpdates(manual = false, source: UpdateStatus['sour
   manualCheckRequested = manual
   lastCheckedAt = Date.now()
   selectedUpdateVersion = undefined
+  selectedFeedUrl = undefined
   checkPromise = (async () => {
     try {
       let requestManual = manual
@@ -265,6 +267,7 @@ export async function checkForUpdates(manual = false, source: UpdateStatus['sour
           return
         }
         selectedUpdateVersion = policy.version
+        selectedFeedUrl = policy.feedUrl
         if (!supportsInAppInstall(app.isPackaged, process.platform)) {
           if (!shouldOfferUpdate(policy.version, currentSkippedVersion(), requestManual)) {
             console.info('[updater] skipping', policy.version, 'at the user’s request')
@@ -361,13 +364,11 @@ async function installSpecificVersionOwned(version: unknown, owner?: symbol): Pr
   lastCheckedAt = Date.now()
   checkPromise = (async () => {
     try {
-      const releases = await fetchDesktopReleases()
-      if (!releases.some(release => release.version === version)) {
-        throw new Error('Selected version is not in the release history')
-      }
+      const release = await releaseForVersion(version)
       selectedUpdateVersion = version
+      selectedFeedUrl = release.archiveUrl
       pendingDowngrade = true
-      autoUpdater.setFeedURL({ provider: 'generic', url: archiveFeedUrl(version) })
+      autoUpdater.setFeedURL({ provider: 'generic', url: release.archiveUrl })
       autoUpdater.allowDowngrade = true
       autoUpdater.allowPrerelease = isPrereleaseVersion(version)
       const result = await autoUpdater.checkForUpdates()
@@ -530,7 +531,7 @@ async function openExternalUpdate(version: string | undefined): Promise<UpdateSt
   if (checkPromise && !pendingDowngrade) await checkPromise
   if (status.phase !== 'available' || status.availableVersion !== version) return getUpdateStatus()
   try {
-    await openTrustedMacDownload(version)
+    await openTrustedMacDownload(version, selectedFeedUrl)
   } catch (error) {
     transition({ type: 'error', message: errorMessage(error) })
   }
@@ -544,12 +545,10 @@ async function installExternalVersion(version: string): Promise<UpdateStatus> {
   transition({ type: 'check', manual: true })
   checkPromise = (async () => {
     try {
-      const releases = await fetchDesktopReleases()
-      if (!releases.some(release => release.version === version)) {
-        throw new Error('Selected version is not in the release history')
-      }
+      const release = await releaseForVersion(version)
       selectedUpdateVersion = version
-      await openTrustedMacDownload(version)
+      selectedFeedUrl = release.archiveUrl
+      await openTrustedMacDownload(version, release.archiveUrl)
     } catch (error) {
       transition({ type: 'error', message: errorMessage(error) }, true)
     } finally {
@@ -560,8 +559,18 @@ async function installExternalVersion(version: string): Promise<UpdateStatus> {
   return getUpdateStatus()
 }
 
-async function openTrustedMacDownload(version: string): Promise<void> {
-  const url = macInstallerDownloadUrl(version, process.arch)
+async function releaseForVersion(version: string): Promise<AvailableRelease> {
+  const releases = await fetchDesktopReleases()
+  const release = releases.find(entry => entry.version === version)
+  if (!release || !isTrustedUpdateFeedUrl(release.archiveUrl)) {
+    throw new Error('Selected version is not in the release history')
+  }
+  return release
+}
+
+async function openTrustedMacDownload(version: string, feedUrl: string | undefined): Promise<void> {
+  if (!feedUrl || !isTrustedUpdateFeedUrl(feedUrl)) throw new Error('untrusted-update-download-url')
+  const url = macInstallerUrlFromFeed(feedUrl, process.arch)
   if (!url || !isTrustedMacInstallerUrl(url)) throw new Error('untrusted-update-download-url')
   await shell.openExternal(url)
   transition({ type: 'external-download', version })

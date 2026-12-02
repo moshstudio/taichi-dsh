@@ -8,9 +8,9 @@ import { PRODUCTION_GATEWAY_URL } from '../src/main/development-environment'
 const projectRoot = path.resolve(import.meta.dirname, '..')
 
 const releaseAssets = [
-  'dsh-desktop-mac-arm64.dmg',
-  'dsh-desktop-mac-x64.dmg',
-  'dsh-desktop-windows-x64-setup.exe'
+  'taichi-dsh-mac-arm64.dmg',
+  'taichi-dsh-mac-x64.dmg',
+  'taichi-dsh-windows-x64-setup.exe'
 ]
 
 /** The exact Harness build every `@deepseek-ai/dsh-*` production dep is pinned to. */
@@ -183,7 +183,7 @@ describe('GitHub release contract', () => {
         portable?: unknown
       }
     }
-    expect(packageJson.build.artifactName).toBe('dsh-desktop-${os}-${arch}.${ext}')
+    expect(packageJson.build.artifactName).toBe('taichi-dsh-${os}-${arch}.${ext}')
     expect(packageJson.build.asar).toBe(true)
     // JavaScript stays in app.asar; only files the OS loads or executes unpack.
     expect(packageJson.build.asarUnpack).not.toContain('node_modules/**/*')
@@ -247,7 +247,7 @@ describe('GitHub release contract', () => {
       to: 'THIRD_PARTY_NOTICES.md'
     })
     expect(packageJson.build.nsis.artifactName).toBe(
-      'dsh-desktop-windows-${arch}-setup.${ext}'
+      'taichi-dsh-windows-${arch}-setup.${ext}'
     )
     expect(packageJson.build.nsis.include).toBe('build/installer.nsh')
     expect(packageJson.build.win.target).toEqual([{ target: 'nsis', arch: ['x64'] }])
@@ -294,8 +294,8 @@ describe('GitHub release contract', () => {
       'latest-mac-x64.yml',
       'latest-mac.yml',
       'latest.yml',
-      'dsh-desktop-mac-${{ matrix.arch }}.zip.blockmap',
-      'dsh-desktop-windows-x64-setup.exe.blockmap'
+      'taichi-dsh-mac-${{ matrix.arch }}.zip.blockmap',
+      'taichi-dsh-windows-x64-setup.exe.blockmap'
     ]) {
       expect(workflow).toContain(asset)
     }
@@ -344,6 +344,7 @@ describe('GitHub release contract', () => {
       directories: { output: string }
       extraMetadata: { dshDesktopChannel: string }
       artifactName: string
+      win: { executableName: string }
       nsis: { artifactName: string }
     }
 
@@ -358,10 +359,11 @@ describe('GitHub release contract', () => {
     expect(packageJson.scripts['package:dev:win']).toContain('--publish never')
     expect(developmentConfig.appId).toBe('io.taichi.dsh.dev')
     expect(developmentConfig.productName).toBe('太极-dsh Dev')
+    expect(developmentConfig.win.executableName).toBe('taichi-dsh-dev')
     expect(developmentConfig.directories.output).toBe('dist-dev')
     expect(developmentConfig.extraMetadata.dshDesktopChannel).toBe('development')
-    expect(developmentConfig.artifactName).toBe('dsh-desktop-dev-${os}-${arch}.${ext}')
-    expect(developmentConfig.nsis.artifactName).toBe('dsh-desktop-dev-windows-${arch}-setup.${ext}')
+    expect(developmentConfig.artifactName).toBe('taichi-dsh-dev-${os}-${arch}.${ext}')
+    expect(developmentConfig.nsis.artifactName).toBe('taichi-dsh-dev-windows-${arch}-setup.${ext}')
   })
 
   it('builds the official package from the transplanted shell', async () => {
@@ -396,7 +398,7 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain("$isolatedApp = Join-Path $env:RUNNER_TEMP")
     expect(workflow).toContain('$executable = Join-Path $isolatedApp $sourceExecutable.Name')
     expect(workflow).toContain('Packaged koffi native binding failed (exit code $koffiExitCode).')
-    expect(workflow).toContain("'dist-dev\\win-unpacked\\taichi-dsh Dev.exe'")
+    expect(workflow).toContain("'dist-dev\\win-unpacked\\taichi-dsh-dev.exe'")
     expect(workflow).toContain('check-workbench-install.mjs "$executable"')
     expect(workflow).toContain('$process.Kill($true)')
     const acceptance = await readFile(path.join(projectRoot, 'scripts/verify/check-workbench-install.mjs'), 'utf8')
@@ -413,9 +415,9 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('mode:')
     expect(workflow).toContain('--prerelease')
     expect(workflow).toContain('name: windows-x64-dev')
-    expect(workflow).toContain('dist-dev/dsh-desktop-dev-windows-x64-setup.exe')
-    expect(workflow).toContain('dsh-desktop-mac-${{ matrix.arch }}.dmg')
-    expect(workflow).toContain('dsh-desktop-windows-x64-setup.exe')
+    expect(workflow).toContain('dist-dev/taichi-dsh-dev-windows-x64-setup.exe')
+    expect(workflow).toContain('taichi-dsh-mac-${{ matrix.arch }}.dmg')
+    expect(workflow).toContain('taichi-dsh-windows-x64-setup.exe')
     expect(
       workflow.match(
         /npm version --no-git-tag-version --allow-same-version "\$\{\{ github\.ref_name \}\}"/g
@@ -565,7 +567,11 @@ describe('GitHub release contract', () => {
     expect(publishUnsigned?.if).toContain("needs.macos.result == 'success'")
     expect(publishUnsigned?.if).toContain("needs.windows-x64.result == 'success'")
     expect(publishUnsigned?.if).not.toContain('sign-windows')
-    expect(workflow).toContain('releases/unsigned/')
+    const unsignedPublish = publishUnsigned?.steps?.map(step => step.run ?? '').join('\n') ?? ''
+    expect(unsignedPublish).toContain('releases/latest')
+    expect(unsignedPublish).toContain('releases/archive/')
+    expect(unsignedPublish).toContain('append_version_index')
+    expect(unsignedPublish).toContain('configure-rollout.mjs')
     expect(workflow).toContain('太极-dsh $RELEASE_TAG（未签名）')
 
     const macUnsigned = jobs.macos?.steps?.find(step => step.name === 'Build unsigned ${{ matrix.label }} package')
@@ -583,7 +589,7 @@ describe('GitHub release contract', () => {
     const windowsUpload = jobs['windows-x64']?.steps?.find(step =>
       step.with?.name === 'windows-x64' && step.if?.includes("inputs.mode == 'unsigned'")
     )
-    expect(windowsUpload?.with?.path).toContain('dist/dsh-desktop-windows-x64-setup.exe')
+    expect(windowsUpload?.with?.path).toContain('dist/taichi-dsh-windows-x64-setup.exe')
     expect(windowsUpload?.with?.path).not.toContain('dist-dev/')
   })
 

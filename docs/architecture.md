@@ -1,6 +1,6 @@
 # DSH Desktop architecture
 
-DSH Desktop is an Electron host for the existing DeepSeek Harness runtime and Web UI. It does not maintain a second agent runtime or reimplement the Harness frontend.
+DSH Desktop is the repository name for an Electron host of the existing DeepSeek Harness runtime and Web UI. People see the product as 太极-dsh; filesystem paths, executables, and installer filenames use taichi-dsh. It does not maintain a second agent runtime or reimplement the Harness frontend. The naming split is in the root `AGENTS.md`.
 
 ## Runtime topology
 

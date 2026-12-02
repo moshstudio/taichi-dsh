@@ -17,15 +17,15 @@
 npm test -- test/shell/<文件>.test.ts
 ```
 
-窗口不要用 `electron .`。正式包由 `npm run build` 产出，入口是 `out/main/index.js`，应用身份是 `io.dsh.desktop` / `DSH Desktop`，用户数据目录是 `dsh-desktop`。提测用正式打包命令，不用已经删除的独立壳配置。
+窗口不要用 `electron .`。正式包由 `npm run build` 产出，入口是 `out/main/index.js`，应用身份是 `io.taichi.dsh` / `太极-dsh`，用户数据目录是 `taichi-dsh`。提测用正式打包命令，不用已经删除的独立壳配置。
 
 ```bash
 npm run package:mac:arm64
 ```
 
-产物是 `dist/dsh-desktop-mac-arm64.dmg`。安装前退出正在使用的正式应用，并保留当前应用和 `~/Library/Application Support/dsh-desktop` 的副本。
+产物是 `dist/taichi-dsh-mac-arm64.dmg`。安装前退出正在使用的正式应用，并保留当前应用和 `~/Library/Application Support/taichi-dsh` 的副本。
 
-安全模式在同一条命令后加 `--safe-mode`。临时目录不要指向正式 `dsh-desktop`、开发 Profile `dsh-desktop-dev` 或 `~/.dsh`。
+安全模式在同一条命令后加 `--safe-mode`。临时目录不要指向正式 `taichi-dsh`、开发目录 `taichi-dsh-dev` 或 `~/.dsh`。
 
 2026-11-06 已有的 `dist-shell/mac-arm64/DSH Desktop Shell.app` 早于后面的 `out-shell`。快捷键、侧边栏浏览器、文件拖放和崩溃记录要按当前代码重打目录包之后，才在那个包里。下面写过「窗口看过」的记录，多数来自当时的 `build:shell` 产物，不能算进那份旧目录包。
 

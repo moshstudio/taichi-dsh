@@ -19,7 +19,10 @@ beforeEach(async () => {
   mocks.handlers.clear()
   mocks.root = await mkdtemp(join(tmpdir(), 'dsh-rollback-manager-'))
   mocks.updater.on.mockImplementation((event: string, callback: (info: { version: string }) => void) => mocks.handlers.set(event, callback))
-  mocks.catalog.mockResolvedValue([{ version: '0.11.2' }, { version: '0.12.1' }])
+  mocks.catalog.mockResolvedValue([
+    { version: '0.11.2', tag: 'v0.11.2', archiveUrl: 'https://cdn.example/desktop/0.11.2/' },
+    { version: '0.12.1', tag: 'v0.12.1', archiveUrl: 'https://cdn.example/desktop/0.12.1/' }
+  ])
   mocks.updater.checkForUpdates.mockImplementation(async () => {
     mocks.handlers.get('update-available')?.({ version: '0.11.2' })
     return { updateInfo: { version: '0.11.2' } }
@@ -78,7 +81,7 @@ it.each(['darwin', 'win32'] as const)('downloads only the actual pre-upgrade ver
   expect(new Set(requests).size).toBe(1)
   expect(mocks.catalog).toHaveBeenCalledWith('0.13.0', requests[0])
   await expectDesktopSessionRequest(requests[0])
-  expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.11.2/' })
+  expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://cdn.example/desktop/0.11.2/' })
   expect(mocks.updater.quitAndInstall).toHaveBeenCalledWith(false, true)
   expect(await manager.getApplicationRollbackStatus()).toMatchObject({ available: false, reason: 'rollback-installing' })
 })
@@ -98,7 +101,7 @@ it('keeps Linux recovery unsupported even with a compatible previous installatio
 
 it('blocks missing exact archive rather than selecting a nearby release', async () => {
   manager.startUpdateManager({ prepareToInstall: async () => {}, rollbackCompatibility: async () => ({ compatible: true }) })
-  mocks.catalog.mockResolvedValue([{ version: '0.12.1' }])
+  mocks.catalog.mockResolvedValue([{ version: '0.12.1', tag: 'v0.12.1', archiveUrl: 'https://cdn.example/desktop/0.12.1/' }])
   await expect(manager.rollbackApplication()).rejects.toThrow('previous-version-archive-unavailable')
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
 })

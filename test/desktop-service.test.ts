@@ -226,7 +226,7 @@ describe('desktop service', () => {
       new Response('unrecognized_keys', { status: 400 }),
       new Response('unavailable', { status: 503 }),
       new Response('malformed JSON'),
-      Response.json({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://evil.test/' }),
+      Response.json({ updateAvailable: true, version: '0.9.0', feedUrl: 'http://evil.test/' }),
       Response.json({ updateAvailable: true, version: '0.7.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.7.0/' })
     ]) {
       request.mockClear()
@@ -257,11 +257,21 @@ describe('desktop service', () => {
     expect(new URL(request.mock.calls.at(-1)![0]).searchParams.get('manual')).toBe('true')
     expect(url.searchParams.get('platform')).toBe('mac'); expect(url.searchParams.has('channel')).toBe(false); expect(url.searchParams.has('arch')).toBe(false)
     for (const version of ['0.7.0', '0.8.0', '0.9.0-rc.1', '../../evil', '0.9.0-01']) {
-      request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version, feedUrl: `https://taichi-gateway.moshangwangluo.com/updates/archive/${version}/` })))
+      request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version, feedUrl: `https://cdn.example/updates/archive/${version}/` })))
       await expect(service.checkUpdate()).rejects.toThrow('Invalid')
     }
-    request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://evil.test/' })))
-    await expect(service.checkUpdate()).rejects.toThrow('Invalid')
+    for (const feedUrl of [
+      'http://cdn.example/updates/0.9.0/',
+      'https://user:pass@cdn.example/updates/0.9.0/',
+      'https://cdn.example/updates/0.9.0/?x=1',
+      'https://cdn.example/updates/0.9.0',
+      'https://evil.test'
+    ]) {
+      request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version: '0.9.0', feedUrl })))
+      await expect(service.checkUpdate()).rejects.toThrow('Invalid')
+    }
+    request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://cdn.example/releases/0.9.0/' })))
+    expect(await service.checkUpdate()).toEqual({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://cdn.example/releases/0.9.0/' })
     request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })))
     expect(await service.checkUpdate()).toMatchObject({ updateAvailable: true, version: '0.9.0' })
   })

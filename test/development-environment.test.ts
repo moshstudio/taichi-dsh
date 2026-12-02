@@ -11,8 +11,8 @@ describe('development worktree isolation', () => {
 
   it('uses distinct profile and loopback ports for a second worktree', () => {
     expect(developmentEnvironment(true, 43129, {
-      DSH_DEV_PROFILE: 'dsh-desktop-dev-workbench', DSH_DEV_HARNESS_PORT: '43132', DSH_DEV_MOBILE_PORT: '43133'
-    })).toEqual({ profile: 'dsh-desktop-dev-workbench', harnessPort: 43132, mobilePort: 43133 })
+      DSH_DEV_PROFILE: 'taichi-dsh-dev-workbench', DSH_DEV_HARNESS_PORT: '43132', DSH_DEV_MOBILE_PORT: '43133'
+    })).toEqual({ profile: 'taichi-dsh-dev-workbench', harnessPort: 43132, mobilePort: 43133 })
   })
 
   it.each(['../profile', '/tmp/profile', 'a/b', 'a\\b', 'taichi-dsh', '..'])('rejects unsafe profile %s', profile => {

@@ -6,7 +6,10 @@ export const PRODUCT_NAME_ZH = '太极-dsh'
 /** Name to show for this process. The brand does not change with locale. */
 export function productDisplayName(_locale: unknown, processName = PRODUCT_NAME_EN): string {
   if (processName === PRODUCT_NAME_EN) return PRODUCT_NAME_ZH
-  if (processName === `${PRODUCT_NAME_EN} Dev`) return `${PRODUCT_NAME_ZH} Dev`
+  // `taichi-dsh-dev` is the executable. `taichi-dsh Dev` is the older process name.
+  if (processName === `${PRODUCT_NAME_EN}-dev` || processName === `${PRODUCT_NAME_EN} Dev`) {
+    return `${PRODUCT_NAME_ZH} Dev`
+  }
   return processName
 }
 

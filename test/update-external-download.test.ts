@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { PRODUCTION_GATEWAY_URL } from '../src/main/development-environment'
 
+const EXTERNAL_FEED = 'https://cdn.example/desktop/releases'
 const mocks = vi.hoisted(() => ({
   skipped: vi.fn(),
   catalog: vi.fn(),
@@ -48,7 +48,7 @@ beforeEach(async () => {
     arch: { value: 'arm64' }
   }))
   mocks.skipped.mockReturnValue(undefined)
-  mocks.catalog.mockResolvedValue([{ version: '0.7.0', tag: 'v0.7.0', archiveUrl: `${PRODUCTION_GATEWAY_URL}/updates/archive/0.7.0/` }])
+  mocks.catalog.mockResolvedValue([{ version: '0.7.0', tag: 'v0.7.0', archiveUrl: `${EXTERNAL_FEED}/0.7.0/` }])
   mocks.openExternal.mockResolvedValue(undefined)
   manager = await import('../src/main/update/update-manager')
   manager.startUpdateManager({ prepareToInstall: async () => {} })
@@ -67,7 +67,7 @@ it('disables Windows code-signature checks while macOS stays on the external dow
   mocks.policy.mockResolvedValue({
     updateAvailable: true,
     version: '0.9.0',
-    feedUrl: `${PRODUCTION_GATEWAY_URL}/updates/archive/0.9.0/`
+    feedUrl: `${EXTERNAL_FEED}/0.9.0/`
   })
   await manager.checkForUpdates(true)
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
@@ -78,7 +78,7 @@ it('disables Windows code-signature checks while macOS stays on the external dow
     availableVersion: '0.9.0'
   })
   await manager.downloadAvailableUpdate()
-  expect(mocks.openExternal).toHaveBeenCalledWith(`${PRODUCTION_GATEWAY_URL}/updates/archive/0.9.0/dsh-desktop-mac-arm64.dmg`)
+  expect(mocks.openExternal).toHaveBeenCalledWith(`${EXTERNAL_FEED}/0.9.0/taichi-dsh-mac-arm64.dmg`)
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
   expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
   expect(manager.getUpdateStatus().phase).toBe('external-download')
@@ -87,7 +87,7 @@ it('disables Windows code-signature checks while macOS stays on the external dow
 it('opens a historical macOS installer instead of downloading it in-app', async () => {
   await manager.installSpecificVersion('0.7.0')
   expect(mocks.catalog).toHaveBeenCalled()
-  expect(mocks.openExternal).toHaveBeenCalledWith(`${PRODUCTION_GATEWAY_URL}/updates/archive/0.7.0/dsh-desktop-mac-arm64.dmg`)
+  expect(mocks.openExternal).toHaveBeenCalledWith(`${EXTERNAL_FEED}/0.7.0/taichi-dsh-mac-arm64.dmg`)
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
   expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
   expect(manager.getUpdateStatus()).toMatchObject({ phase: 'external-download', availableVersion: '0.7.0' })

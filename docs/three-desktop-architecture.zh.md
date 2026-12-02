@@ -2,7 +2,7 @@
 
 文档日期：2026-11-05。本文比较官方 Desktop、当前仓库和 anywhere-labs/dsh-desktop，并给出迁移方案：以官方 `apps/desktop` 和 `apps/desktop-host` 的源码为底座，把当前产品的数据归属、恢复、市场、手机桥和更新迁上去。优劣、可行性、目标架构、迁移步骤、影响范围和风险都写在这里。
 
-2026-11-09 的代码切换已经完成：正式包入口是 `src/main/shell/app.ts`，Host 入口是 `src/host/index.ts`，用户数据目录仍是 `dsh-desktop`。旧的主进程入口和独立壳配置已删除。下面各阶段里写「仍留在旧壳」的句子是当时的记录；当前规则以根目录 `AGENTS.md` 和 `src/main/shell/AGENTS.md` 为准。从当前正式版升级、升级中断和退回旧版，仍要在正式安装包上验证。
+2026-11-09 的代码切换已经完成：正式包入口是 `src/main/shell/app.ts`，Host 入口是 `src/host/index.ts`。现行用户数据目录是 `taichi-dsh`（开发目录 `taichi-dsh-dev`）；下文对照表里的 `dsh-desktop` 是当时版本的记录。旧的主进程入口和独立壳配置已删除。下面各阶段里写「仍留在旧壳」的句子是当时的记录；当前规则以根目录 `AGENTS.md` 和 `src/main/shell/AGENTS.md` 为准。从当前正式版升级、升级中断和退回旧版，仍要在正式安装包上验证。
 
 ## 1. 对照边界
 
