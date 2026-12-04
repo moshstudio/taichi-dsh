@@ -35,6 +35,55 @@ describe('builtin account gateway', () => {
     expect(models[0]?.price).toBeUndefined()
   })
 
+  it('keeps a catalog default effort and writes it only when every model can use that level', () => {
+    const models = readGatewayModels({
+      data: [
+        listed('gpt-6.2-sol', {
+          reasoning: {
+            mandatory: true,
+            supported_efforts: ['low', 'medium', 'high'],
+            default_effort: 'medium'
+          }
+        }),
+        listed('grok-4.7', {
+          reasoning: {
+            mandatory: true,
+            supported_efforts: ['low', 'medium', 'high', 'xhigh'],
+            default_effort: 'medium'
+          }
+        }),
+        listed('older', {
+          reasoning: { mandatory: true, supported_efforts: ['low', 'high'] }
+        })
+      ]
+    })
+    expect(models[0]).toMatchObject({
+      reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' },
+      defaultEffort: 'medium'
+    })
+    expect(models[2]?.reasoningEfforts).toEqual({ low: 'low', high: 'high' })
+    expect(models[2]?.defaultEffort).toBeUndefined()
+
+    const agreed = ensureTaichiProvider('- id: other\n', {
+      baseURL: 'https://gateway.test/v1',
+      models: models.slice(0, 2)
+    })
+    expect(agreed.text).toContain('reasoning: medium')
+    expect(agreed.text).toContain('baseURL: https://gateway.test/v1')
+
+    const withheld = ensureTaichiProvider('- id: other\n', {
+      baseURL: 'https://gateway.test/v1',
+      models
+    })
+    expect(withheld.text).not.toContain('reasoning:')
+
+    const legacy = ensureTaichiProvider('- id: other\n', {
+      baseURL: 'https://gateway.test/v1',
+      models: [{ id: 'plain', name: 'plain', contextWindow: 1000, maxTokens: 100 }]
+    })
+    expect(legacy.text).not.toContain('reasoning:')
+  })
+
   it('reads image and video credit prices and drops hidden or invalid rows', () => {
     expect(readMediaModels({
       data: [
@@ -284,6 +333,7 @@ describe('builtin account gateway', () => {
     expect(patch).toContain('image')
     expect(patch).toContain('thinkingFormat: openrouter')
     expect(patch).toContain('off: none')
+    expect(patch).toContain('reasoning: off')
     expect(patch).not.toContain('1000000')
     expect(patch).not.toContain('128000')
     expect(patch).not.toContain('access-secret')

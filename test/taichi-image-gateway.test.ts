@@ -9,6 +9,12 @@ import { GenerationTaskQueue } from '../packages/dsh-taichi-image-generation/src
 import type { GenerateRequest } from '../packages/dsh-taichi-image-generation/src/protocol.ts'
 import { chatComplete } from '../packages/dsh-taichi-image-generation/src/prompt-enhancer.ts'
 import { registerAgentImageTools } from '../packages/dsh-taichi-image-generation/src/agent-image-tools.ts'
+import { agentImageSkillBody, registerAgentImageSkill, TAICHI_IMAGE_SKILL_DESCRIPTION, TAICHI_IMAGE_SKILL_NAME } from '../packages/dsh-taichi-image-generation/src/agent-image-skill.ts'
+import { agentVideoSkillBody, registerAgentVideoSkill, TAICHI_VIDEO_SKILL_DESCRIPTION, TAICHI_VIDEO_SKILL_NAME } from '../packages/dsh-taichi-image-generation/src/agent-video-skill.ts'
+import { agentCanvasSkillBody, registerAgentCanvasSkill, TAICHI_CANVAS_SKILL_DESCRIPTION, TAICHI_CANVAS_SKILL_NAME } from '../packages/dsh-taichi-image-generation/src/agent-canvas-skill.ts'
+import { registerAgentVideoTools } from '../packages/dsh-taichi-image-generation/src/agent-video-tools.ts'
+import { registerAgentCanvasTools } from '../packages/dsh-taichi-image-generation/src/agent-canvas-tools.ts'
+import type { RuntimeChannel } from '../packages/dsh-taichi-image-generation/src/generation-runtime.ts'
 import { resolveImageRequest } from '../packages/dsh-taichi-image-generation/src/image-request-options.ts'
 import {
   ensureImageModels,
@@ -328,6 +334,28 @@ describe('taichi image gateway', () => {
     expect(generation?.body).not.toHaveProperty('background')
   })
 
+  it('loads skill content with live gateway model options', async () => {
+    await listen()
+    await ensureImageModels()
+    const runtime = taichiRuntimeChannel()
+    const provider = captureImageSkill(() => ({
+      enabled: true,
+      allowAgentImageGeneration: true,
+      announceToAgent: true,
+      channels: [runtime],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: runtime.models[0]?.alias ?? '',
+    }))
+    const content = await loadImageSkill(provider)
+    expect(content).toContain('### 太极图像')
+    expect(content).toContain('16:9 → 1k、2k')
+    expect(content).toContain('1:1 → 1k')
+    expect(content).toContain('render_quality：low、medium、high')
+    expect(content).toContain('background：可传 transparent')
+    expect(content).toContain('output_format：png、gif、svg（仅 taichi_generate_image）')
+    provider.dispose()
+  })
+
   it('rejects an unpublished ratio or tier and forwards render quality, background and gif', async () => {
     const model = {
       id: 'gpt-image-2.6',
@@ -601,7 +629,11 @@ describe('taichi image gateway', () => {
       return { channels: [channel], defaultChannelId: channel.id }
     }, { append: async () => [] })
     const dispose = registerAgentImageTools({
-      tools: { register: definition => { tools.set(definition.name, definition as never); return () => { tools.delete(definition.name) } } },
+      tools: {
+        register: definition => { tools.set(definition.name, definition as never); return () => { tools.delete(definition.name) } },
+        get: () => undefined,
+      },
+      systemPrompt: { section: () => () => undefined },
       attachments: { saveImages: async () => [], readImage: async () => { throw new Error('unused') } },
     } as never, runtime, () => {
       const channel = taichiRuntimeChannel()
@@ -771,3 +803,446 @@ describe('image and video credit catalogs', () => {
     }
   })
 })
+
+describe('agent context size', () => {
+  const channel = (apiKey: string): RuntimeChannel => ({
+    id: TAICHI_CHANNEL_ID,
+    preset: 'taichi',
+    name: '太极',
+    apiUrl: 'https://gateway.example/v1',
+    apiUrlFull: false,
+    apiKey,
+    models: [
+      { alias: 'GPT Image 2', id: 'gpt-image-2' },
+      { alias: 'Nano Banana 2', id: 'nano-banana-2' },
+    ],
+    videoModels: [{ alias: 'Grok Video', id: 'grok' }],
+  })
+
+  it('keeps image, video, and canvas tool descriptions short and gates them on readiness', () => {
+    const tools = new Map<string, { description: string }>()
+    const whens = new Map<string, unknown>()
+    const sections: string[] = []
+    const register = (definition: { name: string; description: string }, options?: { when?: unknown }) => {
+      tools.set(definition.name, definition)
+      if (options?.when !== undefined) whens.set(definition.name, options.when)
+      return () => {
+        tools.delete(definition.name)
+        whens.delete(definition.name)
+      }
+    }
+    const stubCtx = {
+      tools: { register, get: () => undefined },
+      systemPrompt: {
+        section: (spec: { name: string }) => {
+          sections.push(spec.name)
+          return () => undefined
+        },
+      },
+      attachments: { saveImages: async () => [], readImage: async () => { throw new Error('unused') } },
+    }
+    let imageKey = 'token'
+    let allowImage = true
+    let canvasEnabled = true
+    let videoKey = 'token'
+    let allowVideo = true
+    const disposeImage = registerAgentImageTools(stubCtx as never, {} as never, () => ({
+      enabled: true,
+      allowAgentImageGeneration: allowImage,
+      announceToAgent: true,
+      channels: [channel(imageKey)],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: 'GPT Image 2',
+    }))
+    const disposeVideo = registerAgentVideoTools(stubCtx as never, {} as never, () => ({
+      enabled: true,
+      allowAgentVideoGeneration: allowVideo,
+      announceToAgent: true,
+      channels: [channel(videoKey)],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultVideoModel: 'Grok Video',
+    }))
+    const disposeCanvas = registerAgentCanvasTools(stubCtx as never, () => ({ enabled: canvasEnabled, announceToAgent: true }))
+    try {
+      expect(tools.has('taichi_image_generation_task')).toBe(true)
+      expect(tools.has('taichi_get_image_generation_task')).toBe(false)
+      expect(tools.has('taichi_video_generation_task')).toBe(true)
+      expect(tools.has('taichi_get_video_generation_task')).toBe(false)
+      expect(tools.has('taichi_canvas_connection')).toBe(true)
+      expect(tools.has('taichi_connect_canvas_nodes')).toBe(false)
+      expect(tools.has('taichi_canvas_node')).toBe(true)
+      expect(tools.has('taichi_add_canvas_node')).toBe(false)
+      expect(tools.has('taichi_update_canvas_node')).toBe(false)
+      expect(tools.has('taichi_remove_canvas_node')).toBe(false)
+      expect(sections).toEqual([])
+      expect(tools.get('taichi_generate_image')?.description).toContain('allow-list')
+      expect(tools.get('taichi_generate_image')?.description.length).toBeLessThan(160)
+      expect(tools.get('taichi_generate_video')?.description.length).toBeLessThan(120)
+      expect(tools.get('taichi_generate_video_from_image')?.description).toContain('attachment')
+      expect(tools.get('taichi_generate_video_from_image')?.description).not.toContain('MiniMax')
+      expect(tools.get('taichi_canvas_connection')?.description).toContain('Propose connecting')
+      expect(tools.get('taichi_canvas_node')?.description).toContain('Propose adding')
+      const whenImage = whens.get('taichi_generate_image') as () => boolean
+      const whenVideo = whens.get('taichi_generate_video') as () => boolean
+      const whenCanvas = whens.get('taichi_list_canvases') as () => boolean
+      expect(whenImage()).toBe(true)
+      expect(whenVideo()).toBe(true)
+      expect(whenCanvas()).toBe(true)
+      imageKey = ''
+      expect(whenImage()).toBe(false)
+      imageKey = 'token'
+      allowImage = false
+      expect(whenImage()).toBe(false)
+      videoKey = ''
+      expect(whenVideo()).toBe(false)
+      videoKey = 'token'
+      allowVideo = false
+      expect(whenVideo()).toBe(false)
+      canvasEnabled = false
+      expect(whenCanvas()).toBe(false)
+    } finally {
+      disposeImage()
+      disposeVideo()
+      disposeCanvas()
+    }
+  })
+
+  it('keeps the image skill catalog empty until image tools are ready and announced', async () => {
+    let listed = true
+    let announced = true
+    let allowed = true
+    let key = 'token'
+    const provider = captureImageSkill(() => ({
+      enabled: listed,
+      allowAgentImageGeneration: allowed,
+      announceToAgent: announced,
+      channels: [channel(key)],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: 'GPT Image 2',
+    }))
+    const ready = await provider.list({})
+    expect(ready.map(item => item.name)).toEqual([TAICHI_IMAGE_SKILL_NAME])
+    expect(ready[0]?.description).toBe(TAICHI_IMAGE_SKILL_DESCRIPTION)
+    expect(ready[0]?.description).not.toContain('GPT Image 2')
+    key = ''
+    expect(await provider.list({})).toEqual([])
+    key = 'token'
+    listed = false
+    expect(await provider.list({})).toEqual([])
+    listed = true
+    allowed = false
+    expect(await provider.list({})).toEqual([])
+    allowed = true
+    announced = false
+    expect(await provider.list({})).toEqual([])
+    provider.dispose()
+  })
+
+  it('keeps the video skill catalog empty until video tools are ready and announced', async () => {
+    let listed = true
+    let announced = true
+    let allowed = true
+    let key = 'token'
+    const provider = captureVideoSkill(() => ({
+      enabled: listed,
+      allowAgentVideoGeneration: allowed,
+      announceToAgent: announced,
+      channels: [channel(key)],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultVideoModel: 'Grok Video',
+    }))
+    const ready = await provider.list({})
+    expect(ready.map(item => item.name)).toEqual([TAICHI_VIDEO_SKILL_NAME])
+    expect(ready[0]?.description).toBe(TAICHI_VIDEO_SKILL_DESCRIPTION)
+    expect(ready[0]?.description).not.toContain('Grok Video')
+    key = ''
+    expect(await provider.list({})).toEqual([])
+    key = 'token'
+    listed = false
+    expect(await provider.list({})).toEqual([])
+    listed = true
+    allowed = false
+    expect(await provider.list({})).toEqual([])
+    allowed = true
+    announced = false
+    expect(await provider.list({})).toEqual([])
+    provider.dispose()
+  })
+
+  it('keeps the canvas skill catalog empty until the plugin is enabled and announced', async () => {
+    let listed = true
+    let announced = true
+    const provider = captureCanvasSkill(() => ({
+      enabled: listed,
+      announceToAgent: announced,
+    }))
+    const ready = await provider.list({})
+    expect(ready.map(item => item.name)).toEqual([TAICHI_CANVAS_SKILL_NAME])
+    expect(ready[0]?.description).toBe(TAICHI_CANVAS_SKILL_DESCRIPTION)
+    listed = false
+    expect(await provider.list({})).toEqual([])
+    listed = true
+    announced = false
+    expect(await provider.list({})).toEqual([])
+    provider.dispose()
+  })
+
+  it('loads video model allow-lists into the skill body', async () => {
+    const provider = captureVideoSkill(() => ({
+      enabled: true,
+      allowAgentVideoGeneration: true,
+      announceToAgent: true,
+      channels: [channel('token')],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultVideoModel: 'Grok Video',
+    }))
+    const content = await loadImageSkill(provider)
+    expect(content).toContain('未指定模型时使用「Grok Video」')
+    expect(content).toContain('## 工具参数')
+    expect(content).toContain('taichi_generate_video：')
+    expect(content).toContain('prompt（必填）')
+    expect(content).toContain('taichi_generate_video_from_image：')
+    expect(content).toContain('mode（必填，image|keyframe|reference）')
+    expect(content).toContain('taichi_video_generation_task：')
+    expect(content).toContain('## 各模型参数')
+    expect(content).toContain('### Grok Video')
+    expect(content).toContain('resolution：720P')
+    expect(content).toContain('seconds：10、15')
+    expect(content).not.toContain('GPT Image 2')
+    provider.dispose()
+  })
+
+  it('writes configured video aliases into agentVideoSkillBody', () => {
+    const content = agentVideoSkillBody({
+      enabled: true,
+      allowAgentVideoGeneration: true,
+      announceToAgent: true,
+      channels: [channel('token')],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultVideoModel: 'Grok Video',
+    })
+    expect(content).toContain('### Grok Video')
+    expect(content).toContain('mode：text、image')
+    expect(content).toContain('aspect_ratio：16:9、9:16、1:1')
+  })
+
+  it('documents canvas proposal rules in the skill body', async () => {
+    const provider = captureCanvasSkill(() => ({
+      enabled: true,
+      announceToAgent: true,
+    }))
+    const content = await loadImageSkill(provider)
+    expect(content).toContain('提案')
+    expect(content).toContain('不会直接开始渲染')
+    expect(content).toContain('## 工具参数')
+    expect(content).toContain('taichi_list_canvases：')
+    expect(content).toContain('taichi_canvas_node：')
+    expect(content).toContain('action（必填，add|update|remove）')
+    expect(content).toContain('add 另需 type')
+    expect(content).not.toContain('taichi_add_canvas_node')
+    expect(content).toContain('taichi_canvas_connection：')
+    expect(content).toContain('action（必填，connect|disconnect）')
+    expect(content).toBe(agentCanvasSkillBody())
+    provider.dispose()
+  })
+
+  it('loads the live image model list and documents every tool parameter', async () => {
+    const provider = captureImageSkill(() => ({
+      enabled: true,
+      allowAgentImageGeneration: true,
+      announceToAgent: true,
+      channels: [channel('token')],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: 'GPT Image 2',
+    }))
+    const [item] = await provider.list({})
+    const loaded = item === undefined ? undefined : await provider.get(item, {})
+    expect(loaded?.content).toContain('GPT Image 2')
+    expect(loaded?.content).toContain('Nano Banana 2')
+    expect(loaded?.content).toContain('未指定模型时使用「GPT Image 2」')
+    expect(loaded?.content).toContain('允许列表')
+    expect(loaded?.content).toContain('## 工具参数')
+    expect(loaded?.content).toContain('taichi_generate_image：')
+    expect(loaded?.content).toContain('prompt（必填）')
+    expect(loaded?.content).toContain('output_format')
+    expect(loaded?.content).toContain('count（1–4，默认 1）')
+    expect(loaded?.content).toContain('taichi_edit_image：')
+    expect(loaded?.content).toContain('source_image（必填')
+    expect(loaded?.content).toContain('无 output_format')
+    expect(loaded?.content).toContain('taichi_image_generation_task：')
+    expect(loaded?.content).toContain('action（必填，get|cancel）')
+    expect(loaded?.content).toContain('task_id（必填）')
+    expect(loaded?.content).toContain('## 各模型参数')
+    expect(loaded?.content).toContain('2 小时')
+    expect(loaded?.content).not.toContain('不要告诉用户')
+    expect(loaded?.content).not.toContain('attachment_id（必填）')
+    provider.dispose()
+  })
+
+  it('writes each model allow-list from the gateway catalog into the skill body', () => {
+    const content = agentImageSkillBody({
+      enabled: true,
+      allowAgentImageGeneration: true,
+      announceToAgent: true,
+      channels: [channel('token')],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: 'GPT Image 2',
+    }, [
+      {
+        id: 'gpt-image-2',
+        name: 'GPT Image 2',
+        quality_options: ['1k', '2k'],
+        sizes: [
+          { aspect_ratio: '1:1', quality: '1k', size: '1024x1024' },
+          { aspect_ratio: '1:1', quality: '2k', size: '2048x2048' },
+          { aspect_ratio: '16:9', quality: '1k', size: '1536x864' },
+        ],
+        render_quality_options: ['low', 'medium', 'high'],
+        background_options: ['transparent'],
+        output_formats: ['png', 'gif'],
+      },
+      {
+        id: 'nano-banana-2',
+        name: 'Nano Banana 2',
+        quality_options: ['1k'],
+        sizes: [{ aspect_ratio: '1:1', quality: '1k', size: '1024x1024' }],
+        render_quality_options: [],
+        background_options: [],
+        output_formats: ['png'],
+      },
+    ])
+    expect(content).toContain('## 各模型参数')
+    expect(content).toContain('### GPT Image 2')
+    expect(content).toContain('1:1 → 1k、2k')
+    expect(content).toContain('16:9 → 1k')
+    expect(content).toContain('render_quality：low、medium、high')
+    expect(content).toContain('background：可传 transparent')
+    expect(content).toContain('output_format：png、gif（仅 taichi_generate_image）')
+    expect(content).toContain('### Nano Banana 2')
+    expect(content).toContain('render_quality：不支持')
+    expect(content).toContain('background：不支持 transparent')
+    expect(content).toContain('output_format：png（仅 taichi_generate_image）')
+    expect(content).toContain('无 output_format')
+    expect(content).toContain('## 工具参数')
+    expect(content).not.toContain('## taichi_generate_image')
+    expect(content).not.toContain('## taichi_edit_image')
+    expect(content).not.toContain('- attachment_id（必填）')
+  })
+
+  it('names the configured default even when it is not the first alias', async () => {
+    const provider = captureImageSkill(() => ({
+      enabled: true,
+      allowAgentImageGeneration: true,
+      announceToAgent: true,
+      channels: [channel('token')],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: 'Nano Banana 2',
+    }))
+    const content = await loadImageSkill(provider)
+    expect(content).toContain('未指定模型时使用「Nano Banana 2」')
+    expect(content).not.toContain('未指定模型时使用「GPT Image 2」')
+    provider.dispose()
+  })
+
+  it('asks which alias to pass when several models have no default', async () => {
+    const provider = captureImageSkill(() => ({
+      enabled: true,
+      allowAgentImageGeneration: true,
+      announceToAgent: true,
+      channels: [channel('token')],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: '',
+    }))
+    const content = await loadImageSkill(provider)
+    expect(content).toContain('先向用户确认要用哪一个，再传入模型别名')
+    expect(content).toContain('不要使用列表第一项')
+    expect(content).not.toContain('未指定模型时使用「GPT Image 2」')
+    expect(content).not.toContain('未指定模型时使用「Nano Banana 2」')
+    provider.dispose()
+  })
+
+  it('uses the only model when none is configured as the default', async () => {
+    const only = channel('token')
+    only.models = [{ alias: 'GPT Image 2', id: 'gpt-image-2' }]
+    const provider = captureImageSkill(() => ({
+      enabled: true,
+      allowAgentImageGeneration: true,
+      announceToAgent: true,
+      channels: [only],
+      defaultChannelId: TAICHI_CHANNEL_ID,
+      defaultModel: '',
+    }))
+    const content = await loadImageSkill(provider)
+    expect(content).toContain('未指定模型时使用「GPT Image 2」')
+    expect(content).not.toContain('先向用户确认')
+    provider.dispose()
+  })
+})
+
+async function loadImageSkill(provider: {
+  list: (options: Record<string, never>) => Promise<readonly { name: string }[]>
+  get: (candidate: { name: string }, options: Record<string, never>) => Promise<{ content?: string } | undefined>
+}): Promise<string> {
+  const [item] = await provider.list({})
+  const loaded = item === undefined ? undefined : await provider.get(item, {})
+  return loaded?.content ?? ''
+}
+
+type CapturedSkillProvider = {
+  list: (options: Record<string, never>) => Promise<readonly { name: string; description: string }[]>
+  get: (candidate: { name: string }, options: Record<string, never>) => Promise<{ content?: string } | undefined>
+  dispose: () => void
+}
+
+function captureSkillProvider(
+  register: (ctx: never, resolve: () => unknown) => { dispose: () => void },
+  resolve: () => unknown,
+  label: string,
+): CapturedSkillProvider {
+  let captured: {
+    list: (options: Record<string, never>) => Promise<readonly { name: string; description: string }[]>
+    get: (candidate: { name: string }, options: Record<string, never>) => Promise<{ content?: string } | undefined>
+  } | undefined
+  const dispose = register({
+    skills: {
+      registerProvider: (create: (control: { signal: AbortSignal; invalidate: () => void }) => {
+        list: (options: Record<string, never>) => Promise<readonly { name: string; description: string }[]>
+        get: (candidate: { name: string }, options: Record<string, never>) => Promise<{ content?: string } | undefined>
+      }) => {
+        captured = create({ signal: new AbortController().signal, invalidate: () => undefined })
+        return () => undefined
+      },
+    },
+  } as never, resolve).dispose
+  if (captured === undefined) throw new Error(`${label} skill provider was not registered`)
+  return { ...captured, dispose }
+}
+
+function captureImageSkill(resolve: () => {
+  enabled: boolean
+  allowAgentImageGeneration: boolean
+  announceToAgent: boolean
+  channels: RuntimeChannel[]
+  defaultChannelId: string
+  defaultModel: string
+}): CapturedSkillProvider {
+  return captureSkillProvider(registerAgentImageSkill as never, resolve, 'image')
+}
+
+function captureVideoSkill(resolve: () => {
+  enabled: boolean
+  allowAgentVideoGeneration: boolean
+  announceToAgent: boolean
+  channels: RuntimeChannel[]
+  defaultChannelId: string
+  defaultVideoModel: string
+}): CapturedSkillProvider {
+  return captureSkillProvider(registerAgentVideoSkill as never, resolve, 'video')
+}
+
+function captureCanvasSkill(resolve: () => {
+  enabled: boolean
+  announceToAgent: boolean
+}): CapturedSkillProvider {
+  return captureSkillProvider(registerAgentCanvasSkill as never, resolve, 'canvas')
+}

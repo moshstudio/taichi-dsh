@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { BUNDLED_SKILL_RANK } from '@deepseek-ai/dsh-skill'
 
 const provider = 'dsh-desktop-office-business'
-const definitions = [
+export const definitions = [
   { name: 'gov-doc-writing', description: '公文写作：按单位、文种、角色和当前材料生成通知、报告、请示等文稿，配合 office-docx 制作可编辑 Word。' },
   { name: 'meeting-recap', description: '会议纪要：整理议题、讨论、决议、行动项、负责人和截止日期，配合 office-docx 及会议纪要案例交付。' },
   { name: 'work-report-writer', description: '工作汇报：按当前记录整理日报、周报、月报与阶段总结，核对交付、数字、风险和下期计划，配合 office-docx 制作可编辑 Word。' },

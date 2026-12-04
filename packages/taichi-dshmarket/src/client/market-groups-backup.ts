@@ -11,7 +11,7 @@ import {
   profileBlockStillHolds,
   type RegistryPlugin,
 } from './market-data.ts'
-import { backupDependencies, isPluginUpdatable } from './market-helpers.ts'
+import { backupDependencies, isPluginUpdatable, requestDesktopMarketRestart } from './market-helpers.ts'
 import { IGNORED_UPDATES_SESSION_KEY, WEBDAV_STORAGE_KEY } from './market-constants.ts'
 import type { MarketStateCtx } from './market-state.tsx'
 import type { MarketInstallCtx } from './market-install.ts'
@@ -264,7 +264,12 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
           }
           // A toggle whose fiber did not follow the switch joins the
           // pending-restart banner (same path as installs/updates/removals).
-          if (body.restart === true) setToggleRestart(n => n + 1)
+          // Desktop owns the actionable restart control, so also publish the
+          // shared corner notice the workbench overlay listens for.
+          if (body.restart === true) {
+            setToggleRestart(n => n + 1)
+            requestDesktopMarketRestart()
+          }
           // A client-part plugin's UI is already in the page — refresh to
           // show the change (mirrors the install hot banner).
           // Back to the position the page was rendered with means there is
@@ -294,7 +299,10 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
           setInstallError(text(body.reason) || text(body.error) || t('toggleFail'))
           // The durable state (state.json + patch layer) was still written,
           // so a restart applies it even though the live drive failed.
-          if (body.restart === true) setToggleRestart(n => n + 1)
+          if (body.restart === true) {
+            setToggleRestart(n => n + 1)
+            requestDesktopMarketRestart()
+          }
           if (body.refresh === true) setRefreshNames(names => names.includes(name) ? names : names.concat(name))
         }
       })
@@ -329,6 +337,7 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
           // pending-restart banner too.
           if (Array.isArray(body.restartMembers) && body.restartMembers.length > 0) {
             setToggleRestart(n => n + body.restartMembers.length)
+            requestDesktopMarketRestart()
           }
           if (Array.isArray(body.refreshMembers) && body.refreshMembers.length > 0) {
             setRefreshNames(names => [...new Set([...names, ...body.refreshMembers])])
@@ -344,6 +353,7 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
         setInstallError(text(body.error) || t('toggleFail'))
         if (Array.isArray(body.restartMembers) && body.restartMembers.length > 0) {
           setToggleRestart(n => n + body.restartMembers.length)
+          requestDesktopMarketRestart()
         }
         if (Array.isArray(body.refreshMembers) && body.refreshMembers.length > 0) {
           setRefreshNames(names => [...new Set([...names, ...body.refreshMembers])])

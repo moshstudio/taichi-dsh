@@ -3343,7 +3343,7 @@ await check('C9 Agent tools wait for results, keep images in the UI view, edit, 
     historySink,
   )
   const dispose = host.registerAgentImageTools({
-    tools: { register: definition => { tools.set(definition.name, definition); return () => { tools.delete(definition.name) } } },
+    tools: { register: definition => { tools.set(definition.name, definition); return () => { tools.delete(definition.name) } }, get: () => undefined }, systemPrompt: { section: () => () => undefined },
     attachments: attachmentStore,
   }, runtime, () => ({
     enabled: true,
@@ -3388,7 +3388,7 @@ await check('C9 Agent tools wait for results, keep images in the UI view, edit, 
       assert.equal(file.endsWith('.png'), true, 'files paths keep the stored file name')
       assert.equal(file.includes(embedId), true, 'files paths belong to this generation, not an older one')
     }
-    const complete = await tools.get('taichi_get_image_generation_task').execute({ task_id: generated.task_id }, {})
+    const complete = await tools.get('taichi_image_generation_task').execute({ action: 'get', task_id: generated.task_id }, {})
     assert.equal(complete.status, 'completed')
     assert.equal(complete.images.length, 2)
     assert.equal(saved.size, 2, 'status lookup reuses the completion attachments instead of saving duplicate files')
@@ -3397,7 +3397,7 @@ await check('C9 Agent tools wait for results, keep images in the UI view, edit, 
     assert.equal(background.status, 'completed', 'taichi_generate_image waits for the gateway even when wait_for_completion is passed')
     assert.equal(sent.length, 0, 'completion does not inject a conversation message')
     assert.equal(runtime.queue.list().find(task => task.id === background.task_id)?.status, 'completed')
-    const backgroundComplete = await tools.get('taichi_get_image_generation_task').execute({ task_id: background.task_id }, {})
+    const backgroundComplete = await tools.get('taichi_image_generation_task').execute({ action: 'get', task_id: background.task_id }, {})
     assert.equal(backgroundComplete.status, 'completed')
     assert.equal(saved.size, 4)
 
@@ -7475,7 +7475,7 @@ await check('E1 client apply mounts the sidebar entry and studio (jsdom)', async
   const toolviewHost = jsdomDocument.createElement('div')
   jsdomDocument.body.append(toolviewHost)
   const toolviewRoot = moduleStubs['react-dom/client'].createRoot(toolviewHost)
-  for (const toolName of ['taichi_generate_image', 'taichi_edit_image', 'taichi_get_image_generation_task']) {
+  for (const toolName of ['taichi_generate_image', 'taichi_edit_image', 'taichi_image_generation_task']) {
     const registration = registered.find(row => row.name === 'tool.call.toolview' && row.key === toolName)
     assert.ok(registration?.component, `${toolName} registers its real conversation renderer`)
     toolviewRoot.render(react.createElement(registration.component, {

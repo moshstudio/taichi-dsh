@@ -4,6 +4,7 @@ import * as workspaceDependencies from '@deepseek-ai/dsh-tool-workspace-dependen
 import { createTemplateLibrary } from './lib/templates.js'
 import { registerBusinessSkills } from './lib/business-skills.js'
 import { registerOfficeContext, registerOfficeRoutes } from './lib/modes.js'
+import { officeSurfaceWhen, registerOfficeSurfaceGating } from './lib/office-surface.js'
 import { templateTool } from './lib/template-tool.js'
 import { createDocxWorkflow, docxWriteTool, registerDocxDelivery } from './lib/docx-workflow.js'
 
@@ -30,10 +31,12 @@ export async function apply(ctx, config) {
     registerBusinessSkills(ctx, join(config.resources, 'business-skills'))
     const library = await createTemplateLibrary(join(config.resources, 'templates'))
     ctx.inject(['officeModes', 'tools', 'skills', 'workingDirectory', 'sandboxPolicy', 'sandbox', 'subprocess'], scoped => {
+      registerOfficeSurfaceGating(scoped, scoped.officeModes)
       registerOfficeContext(scoped, library, scoped.officeModes)
       const docx = createDocxWorkflow(scoped, library, scoped.officeModes, config.resources)
-      scoped.tools.register(templateTool(scoped, library, scoped.officeModes, docx))
-      scoped.tools.register(docxWriteTool(docx))
+      const whenOpen = officeSurfaceWhen(scoped.officeModes)
+      scoped.tools.register(templateTool(scoped, library, scoped.officeModes, docx), { when: whenOpen })
+      scoped.tools.register(docxWriteTool(docx), { when: whenOpen })
       registerDocxDelivery(scoped, library, scoped.officeModes, docx)
       scoped.inject(['connection'], routes => registerOfficeRoutes(routes, library, scoped.officeModes))
     })

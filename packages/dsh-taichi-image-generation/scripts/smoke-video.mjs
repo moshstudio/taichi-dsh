@@ -1716,7 +1716,7 @@ await check('V4 the Agent video tools submit, poll, cancel and enforce the allow
       defaultChannelId: 'default',
     }), { append: async () => [] })
     const dispose = host.registerAgentVideoTools({
-      tools: { register: definition => { tools.set(definition.name, definition); return () => { tools.delete(definition.name) } } },
+      tools: { register: definition => { tools.set(definition.name, definition); return () => { tools.delete(definition.name) } }, get: () => undefined }, systemPrompt: { section: () => () => undefined },
       attachments: { readImage: async ref => ({ ref, data: new Uint8Array([1, 2, 3]) }) },
     }, runtime, () => ({
       enabled: true,
@@ -1735,8 +1735,7 @@ await check('V4 the Agent video tools submit, poll, cancel and enforce the allow
     try {
       assert.ok(tools.has('taichi_generate_video'), 'taichi_generate_video is registered')
       assert.ok(tools.has('taichi_generate_video_from_image'), 'taichi_generate_video_from_image is registered')
-      assert.ok(tools.has('taichi_get_video_generation_task'), 'taichi_get_video_generation_task is registered')
-      assert.ok(tools.has('taichi_cancel_video_generation_task'), 'taichi_cancel_video_generation_task is registered')
+      assert.ok(tools.has('taichi_video_generation_task'), 'taichi_video_generation_task is registered')
 
       const generated = await tools.get('taichi_generate_video').execute({ prompt: 'an agent cat', seconds: 5 }, {})
       assert.equal(generated.status, 'completed', 'the Agent tool waits for the render to finish')
@@ -1748,7 +1747,7 @@ await check('V4 the Agent video tools submit, poll, cancel and enforce the allow
       assert.equal(rendered.length, 1)
       assert.equal(rendered[0].type, 'text', 'video results stay textual; a clip is never attached to the conversation')
 
-      const polled = await tools.get('taichi_get_video_generation_task').execute({ task_id: generated.task_id }, {})
+      const polled = await tools.get('taichi_video_generation_task').execute({ action: 'get', task_id: generated.task_id }, {})
       assert.equal(polled.status, 'completed')
 
       // The allow switch is honored per call.
@@ -1757,7 +1756,7 @@ await check('V4 the Agent video tools submit, poll, cancel and enforce the allow
       allowed = true
 
       // Cancelling a missing task reports it instead of throwing something opaque.
-      await assert.rejects(() => tools.get('taichi_cancel_video_generation_task').execute({ task_id: 'nope' }, {}), /not found/i)
+      await assert.rejects(() => tools.get('taichi_video_generation_task').execute({ action: 'cancel', task_id: 'nope' }, {}), /not found/i)
     } finally {
       dispose()
     }
@@ -1770,7 +1769,7 @@ await check('V5 an unconfigured video model list is refused with actionable copy
   const tools = new Map()
   const runtime = new host.ImageGenerationRuntime(() => ({ channels: [], defaultChannelId: '' }))
   const dispose = host.registerAgentVideoTools({
-    tools: { register: definition => { tools.set(definition.name, definition); return () => { tools.delete(definition.name) } } },
+    tools: { register: definition => { tools.set(definition.name, definition); return () => { tools.delete(definition.name) } }, get: () => undefined }, systemPrompt: { section: () => () => undefined },
     attachments: { readImage: async ref => ({ ref, data: new Uint8Array([1]) }) },
   }, runtime, () => ({ enabled: true, allowAgentVideoGeneration: true, defaultChannelId: '', channels: [] }))
   try {

@@ -462,6 +462,8 @@ export interface OfficeDeckPreview {
         readonly bullets: readonly string[];
     }[];
 }
+/** Composer cluster visibility for one session. Folded hides Office tools/skills. */
+export type OfficeClusterPhase = 'expanded' | 'folded';
 /** Session-local state rendered by the PPT view. */
 export interface OfficePptState {
     readonly sessionId: SessionId;
@@ -470,6 +472,8 @@ export interface OfficePptState {
     readonly presentationMode?: OfficePresentationMode;
     readonly documentMode?: 'word' | 'excel';
     readonly selectedDocumentTemplate?: { readonly id: string; readonly mode: 'word' | 'excel'; readonly revision: string };
+    /** Desktop Office fold state for this session only. Absent means expanded. */
+    readonly officeCluster?: OfficeClusterPhase;
     /** Template selected by the resident composer. The model tool uses it when template_id is omitted. */
     readonly selectedTemplateId?: OfficeTemplateId;
     readonly templateMigration?: { readonly reason: 'template-retired' | 'personal-template-deleted'; readonly replacementId?: OfficeTemplateId };

@@ -22,6 +22,7 @@ import type { VideoGenerateRequest, VideoMode, VideoTask } from './protocol.ts'
 export interface AgentVideoToolConfig {
   enabled: boolean
   allowAgentVideoGeneration: boolean
+  announceToAgent?: boolean
   channels: RuntimeChannel[]
   defaultChannelId: string
   defaultVideoModel?: string
@@ -81,16 +82,18 @@ const videoTaskResultSchema = {
 /** Agent submits stay pending until the queue task settles. */
 const AGENT_VIDEO_TIMEOUT_MS = 40 * 60_000
 
-export function ensureAgentVideoConfigured(config: AgentVideoToolConfig): void {
-  if (!config.enabled) throw new VideoGenError('AI image generation is disabled. Open Settings → Image / Video and enable it.', 'plugin-disabled')
-  if (!config.allowAgentVideoGeneration) throw new VideoGenError('Agent video generation is disabled in Settings → Image / Video.', 'agent-video-disabled')
-  const usable = config.channels.some(channel =>
+/** A channel can accept a video call when it has a URL, a key, and at least one video model. */
+export function agentVideoChannelReady(config: AgentVideoToolConfig): boolean {
+  return config.channels.some(channel =>
     channel.apiUrl.trim() !== ''
     && channel.apiKey.trim() !== ''
     && (channel.videoModels ?? []).length > 0)
-  if (!usable) {
-    throw new VideoGenError('Sign in before generating video.', 'video-model-not-configured')
-  }
+}
+
+export function ensureAgentVideoConfigured(config: AgentVideoToolConfig): void {
+  if (!config.enabled) throw new VideoGenError('AI image generation is disabled. Open Settings → Image / Video and enable it.', 'plugin-disabled')
+  if (!config.allowAgentVideoGeneration) throw new VideoGenError('Agent video generation is disabled in Settings → Image / Video.', 'agent-video-disabled')
+  if (!agentVideoChannelReady(config)) throw new VideoGenError('Sign in before generating video.', 'video-model-not-configured')
 }
 
 /** Resolve a configured video alias and its owning channel. */
@@ -172,7 +175,7 @@ export function waitForAgentVideoTask(runtime: ImageGenerationRuntime, id: strin
     if (settled) return
     unsubscribe = runtime.videoQueue.subscribe(task => { if (task.id === id) inspect() })
     timer = setTimeout(() => {
-      reject(new VideoGenError(`Video generation did not finish within ${Math.round(AGENT_VIDEO_TIMEOUT_MS / 60_000)} minutes. The task is still running on the host; query it again with taichi_get_video_generation_task.`, 'video-timeout'))
+      reject(new VideoGenError(`Video generation did not finish within ${Math.round(AGENT_VIDEO_TIMEOUT_MS / 60_000)} minutes. The task is still running on the host; query it again with taichi_video_generation_task.`, 'video-timeout'))
     }, AGENT_VIDEO_TIMEOUT_MS)
   })
 }
@@ -260,17 +263,21 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
     }
   }
 
+  const whenVideo = (): boolean => {
+    const value = config()
+    return value.enabled && value.allowAgentVideoGeneration && agentVideoChannelReady(value)
+  }
   const disposers = [
     ctx.tools.register(defineTool({
       name: 'taichi_generate_video',
-      description: 'Generate a video (text-to-video). The user must be signed in first; if they are not, tell them to sign in and do not describe the service. Video rendering is asynchronous and usually takes several minutes, so by default this tool call stays pending until the task settles; set wait_for_completion to false for background mode and then use taichi_get_video_generation_task. The finished clip is saved as a file on the host and returned as a same-origin URL (it is never attached to the conversation). Omit model to use the configured default video model.',
+      description: 'Generate a video from a text prompt. By default waits for the finished clip URL.',
       parameters: {
-        prompt: { type: 'string', required: true, description: 'Detailed video prompt: subject, action, camera movement, lighting and mood.' },
-        model: { type: 'string', description: 'One of the configured video models. Defaults to the configured default video model.' },
-        aspect_ratio: { type: 'string', description: 'Aspect ratio such as 16:9, 9:16 or 1:1. Defaults to 16:9.' },
-        resolution: { type: 'string', description: 'One of the tiers the chosen model accepts: usually 480P, 720P (default) or 1080P; MiniMax-H3 takes 768P only.' },
-        seconds: { type: 'integer', description: "Clip length in seconds. Defaults to the selected model's shortest offered duration." },
-        wait_for_completion: { type: 'boolean', description: 'Wait for the finished clip and return its URL. Defaults to true; set false for background mode.' },
+        prompt: { type: 'string', required: true, description: 'Video-generation prompt.' },
+        model: { type: 'string', description: 'Configured model alias.' },
+        aspect_ratio: { type: 'string', description: 'Aspect ratio for the chosen model. Defaults to 16:9.' },
+        resolution: { type: 'string', description: 'Resolution tier for the chosen model.' },
+        seconds: { type: 'integer', description: 'Clip length in seconds. Defaults to the model\'s shortest duration.' },
+        wait_for_completion: { type: 'boolean', description: 'Wait for the finished clip URL. Defaults to true.' },
       },
       output: {
         schema: videoTaskResultSchema,
@@ -283,21 +290,21 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
         const task = runtime.videoQueue.submit(buildRequest(picked, args, 'text'))
         return taskResult(args.wait_for_completion === false ? task : await waitForAgentVideoTask(runtime, task.id, exec.signal))
       },
-    })),
+    }), { when: whenVideo }),
     ctx.tools.register(defineTool({
       name: 'taichi_generate_video_from_image',
-      description: 'Generate a video from reference image(s). The user must be signed in first; if they are not, tell them to sign in and do not describe the service. Use mode "image" for one reference frame, "keyframe" for first/last-frame interpolation, or "reference" for one or more style/subject references. Reference images must be image references returned by a completed generation or taichi_get_video_generation_task; pass that entire object unchanged. Rendering is asynchronous and usually takes minutes; by default this tool call stays pending until the task settles.',
+      description: 'Generate a video from one or more images. Pass attachment references unchanged. By default waits for the clip URL.',
       parameters: {
-        prompt: { type: 'string', required: true, description: 'Detailed video prompt describing the motion and mood.' },
-        mode: { type: 'string', required: true, description: 'image (one reference), keyframe (first/last frame) or reference (multiple references).' },
+        prompt: { type: 'string', required: true, description: 'Motion and mood prompt.' },
+        mode: { type: 'string', required: true, description: 'image, keyframe, or reference.' },
         image: { ...imageRefSchema, description: 'Reference image for mode=image or mode=reference.' },
         first_frame: { ...imageRefSchema, description: 'First-frame image for mode=keyframe.' },
         last_frame: { ...imageRefSchema, description: 'Optional last-frame image for mode=keyframe.' },
-        model: { type: 'string', description: 'One of the configured video models. Defaults to the configured default video model.' },
-        aspect_ratio: { type: 'string', description: 'Aspect ratio such as 16:9, 9:16 or 1:1.' },
-        resolution: { type: 'string', description: 'One of the tiers the chosen model accepts: usually 480P, 720P (default) or 1080P; MiniMax-H3 takes 768P only.' },
-        seconds: { type: 'integer', description: "Clip length in seconds. Defaults to the selected model's shortest offered duration." },
-        wait_for_completion: { type: 'boolean', description: 'Wait for the finished clip and return its URL. Defaults to true.' },
+        model: { type: 'string', description: 'Configured model alias.' },
+        aspect_ratio: { type: 'string', description: 'Aspect ratio for the chosen model.' },
+        resolution: { type: 'string', description: 'Resolution tier for the chosen model.' },
+        seconds: { type: 'integer', description: 'Clip length in seconds. Defaults to the model\'s shortest duration.' },
+        wait_for_completion: { type: 'boolean', description: 'Wait for the finished clip URL. Defaults to true.' },
       },
       output: {
         schema: videoTaskResultSchema,
@@ -329,43 +336,36 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
         const task = runtime.videoQueue.submit(buildRequest(picked, args, mode, frame))
         return taskResult(args.wait_for_completion === false ? task : await waitForAgentVideoTask(runtime, task.id, exec.signal))
       },
-    })),
+    }), { when: whenVideo }),
     ctx.tools.register(defineTool({
-      name: 'taichi_get_video_generation_task',
-      description: 'Check a video-generation task status. Completed tasks return the served clip URL. Video renders usually take several minutes, so use this for polling or recovery instead of re-submitting; do not poll in a tight loop.',
-      parameters: { task_id: { type: 'string', required: true, description: 'Task id returned by taichi_generate_video or taichi_generate_video_from_image.' } },
+      name: 'taichi_video_generation_task',
+      description: 'Get or cancel a video-generation task.',
+      parameters: {
+        action: { type: 'string', required: true, enum: ['get', 'cancel'], description: 'get or cancel.' },
+        task_id: { type: 'string', required: true, description: 'Task id from taichi_generate_video or taichi_generate_video_from_image.' },
+      },
       output: {
         schema: videoTaskResultSchema,
         render: (_args, value) => renderVideoTaskResult(value),
       },
       async execute(args) {
         ensureConfigured()
+        if (args.action === 'cancel') {
+          const task = runtime.videoQueue.cancel(args.task_id)
+          if (task === undefined) throw new VideoGenError(`Video generation task ${args.task_id} was not found.`, 'task-not-found')
+          return taskResult(task)
+        }
         return taskResult(findTask(args.task_id))
       },
-    })),
-    ctx.tools.register(defineTool({
-      name: 'taichi_cancel_video_generation_task',
-      description: 'Cancel a queued or running video generation task.',
-      parameters: { task_id: { type: 'string', required: true, description: 'Task id returned by taichi_generate_video or taichi_generate_video_from_image.' } },
-      output: {
-        schema: videoTaskResultSchema,
-        render: (_args, value) => renderVideoTaskResult(value),
-      },
-      async execute(args) {
-        ensureConfigured()
-        const task = runtime.videoQueue.cancel(args.task_id)
-        if (task === undefined) throw new VideoGenError(`Video generation task ${args.task_id} was not found.`, 'task-not-found')
-        return taskResult(task)
-      },
-    })),
+    }), { when: whenVideo }),
   ]
   return () => {
     for (const dispose of disposers) dispose()
   }
 }
 
-/** Tool names this module registers (used by the host to gate announcements). */
-export const AGENT_VIDEO_TOOL_NAMES = ['taichi_generate_video', 'taichi_generate_video_from_image', 'taichi_get_video_generation_task', 'taichi_cancel_video_generation_task'] as const
+/** Tool names this module registers. */
+export const AGENT_VIDEO_TOOL_NAMES = ['taichi_generate_video', 'taichi_generate_video_from_image', 'taichi_video_generation_task'] as const
 
 
 /** Whether a media type is one the host accepts as a reference frame. */

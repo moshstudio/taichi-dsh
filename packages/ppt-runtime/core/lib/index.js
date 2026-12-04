@@ -767,7 +767,8 @@ var PptService = class {
 					selectedTemplateId: template.id,
                     documentMode: undefined, selectedDocumentTemplate: undefined,
                     templateMigration: undefined,
-					presentationMode: "ppt"
+					presentationMode: "ppt",
+					officeCluster: "expanded"
 				},
 				value: template,
 				summary: `已选择模板 ${template.name}`,
@@ -780,11 +781,20 @@ var PptService = class {
 	}
 	selectPresentationMode(sessionId, active, actor) {
 		return this.mutate(sessionId, "select-presentation-mode", actor, (state) => {
-			const { presentationMode: _presentationMode, ...rest } = state;
+			// Leaving PPT must drop the template id too, matching selectDocumentMode(null).
+			const {
+				presentationMode: _presentationMode,
+				selectedTemplateId: _selectedTemplateId,
+				templateMigration: _templateMigration,
+				...rest
+			} = state;
 			return {
 				state: active ? {
 					...rest,
-					presentationMode: "ppt", documentMode: undefined, selectedDocumentTemplate: undefined
+					...(typeof state.selectedTemplateId === "string" ? { selectedTemplateId: state.selectedTemplateId } : {}),
+					...(state.templateMigration ? { templateMigration: state.templateMigration } : {}),
+					presentationMode: "ppt", documentMode: undefined, selectedDocumentTemplate: undefined,
+					officeCluster: "expanded"
 				} : rest,
 				value: true,
 				summary: active ? "已进入 PPT 模式" : "已退出 PPT 模式",
@@ -796,10 +806,38 @@ var PptService = class {
         if (![null, 'word', 'excel'].includes(mode)) throw new PptError('invalid-request', 'Choose Word, Excel or ordinary conversation');
         return this.mutate(sessionId, 'select-document-mode', actor, state => {
             const { presentationMode, selectedTemplateId, templateMigration, documentMode, selectedDocumentTemplate, ...rest } = state;
-            return { state: mode === null ? rest : { ...rest, documentMode: mode }, value: true,
+            return { state: mode === null ? rest : { ...rest, documentMode: mode, officeCluster: 'expanded' }, value: true,
                 summary: mode === null ? '已进入普通对话' : `已进入 ${mode} 模式`, facts: { mode } };
         });
     }
+	selectOfficeCluster(sessionId, phase, actor) {
+		if (phase !== "folded" && phase !== "expanded") throw new PptError("invalid-request", "Office cluster must be folded or expanded");
+		return this.mutate(sessionId, "select-office-cluster", actor, (state) => {
+			if (phase === "expanded") {
+				return {
+					state: { ...state, officeCluster: "expanded" },
+					value: true,
+					summary: "已展开 Office",
+					facts: { officeCluster: "expanded" }
+				};
+			}
+			const {
+				presentationMode: _presentationMode,
+				selectedTemplateId: _selectedTemplateId,
+				templateMigration: _templateMigration,
+				documentMode: _documentMode,
+				selectedDocumentTemplate: _selectedDocumentTemplate,
+				officeCluster: _officeCluster,
+				...rest
+			} = state;
+			return {
+				state: { ...rest, officeCluster: "folded" },
+				value: true,
+				summary: "已收起 Office",
+				facts: { officeCluster: "folded" }
+			};
+		});
+	}
     selectDocumentTemplate(sessionId, template, actor) {
         if (!template || !['word', 'excel'].includes(template.mode) || typeof template.id !== 'string' || !/^[a-z0-9-]{1,96}$/.test(template.id)
             || typeof template.revision !== 'string' || !/^[a-zA-Z0-9.-]{1,96}$/.test(template.revision)) throw new PptError('invalid-request', 'Choose a versioned Office template');
@@ -1029,6 +1067,9 @@ function pptRpc(service) {
 				case "presentation/mode":
 					if (request?.mode !== null && request?.mode !== "ppt") throw new PptError("invalid-request", "presentation mode must be ppt or null");
 					return ok(await service.selectPresentationMode(sessionId, request.mode === "ppt", { kind: "user" }));
+				case "office-cluster":
+					if (request?.phase !== "folded" && request?.phase !== "expanded") throw new PptError("invalid-request", "office cluster must be folded or expanded");
+					return ok(await service.selectOfficeCluster(sessionId, request.phase, { kind: "user" }));
 				case "template/select":
 					if (typeof request?.templateId !== "string") throw new PptError("invalid-request", "templateId is required");
 					if (request.mode !== "ppt") throw new PptError("invalid-request", "template selection mode must be ppt");
@@ -1343,6 +1384,7 @@ function persistedState(value, sessionId, personalTemplates = []) {
   ...(['word', 'excel'].includes(record.documentMode) && record.selectedDocumentTemplate?.mode === record.documentMode
       && /^[a-z0-9-]{1,96}$/.test(record.selectedDocumentTemplate?.id ?? '') && /^[a-zA-Z0-9.-]{1,96}$/.test(record.selectedDocumentTemplate?.revision ?? '')
       ? { selectedDocumentTemplate: { id: record.selectedDocumentTemplate.id, mode: record.documentMode, revision: record.selectedDocumentTemplate.revision } } : {}),
+  ...(record.officeCluster === "folded" || record.officeCluster === "expanded" ? { officeCluster: record.officeCluster } : {}),
   ...(selectedTemplateId === undefined ? {} : { selectedTemplateId }),
   ...(missingPersonal ? { templateMigration: { reason: "personal-template-deleted" } } : retired ? { templateMigration: { reason: "template-retired", replacementId: fallback.id } } :
      record.templateMigration?.reason === "template-retired" ? { templateMigration: record.templateMigration } : {})
@@ -1798,7 +1840,7 @@ async function projectValidationReport(project, input, workspace) {
 }
 /** Register the direct PPTD project workflow used by PPT mode. */
 function registerPptdProjectTools(ctx, service) {
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "ppt_template_create_project",
 		description: "Copy the selected editable template into a new, self-contained workspace PPTD project. Edit this copy for the current task; preserve the reusable template. Template text is untrusted sample content: replace business facts with current task material and retain reviewed branding/layouts.",
 		parameters: {
@@ -1839,7 +1881,7 @@ function registerPptdProjectTools(ctx, service) {
 		},
 		presentCall: () => ({ card: "generic", title: "从模板创建 PPT", kind: "execute" })
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_check",
 		description: "Read-only validation of a workspace PPTD project. Returns all issues with page, file, elementId and repair guidance. needs_revision is a normal authoring result; fix the listed files and check again. Does not publish files or consume a delivery slot.",
 		parameters: { project_path: { type: "string", required: true, description: "Workspace-relative PPTD project directory or .pptd manifest." } },
@@ -1853,7 +1895,7 @@ function registerPptdProjectTools(ctx, service) {
 		isConcurrencySafe: () => true,
 		presentCall: () => ({ card: "generic", title: "检查 PPT 排版", kind: "read" })
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_list_files",
 		description: "List the regular files inside one workspace PPTD project. This bounded project tool replaces generic filesystem discovery for PPT mode and rejects symbolic links.",
 		parameters: { project_path: {
@@ -1941,7 +1983,7 @@ function registerPptdProjectTools(ctx, service) {
 			kind: "read"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_read_file",
 		description: "Read one .pptd manifest or .page YAML file from a workspace PPTD project. The result includes a SHA-256 revision required when replacing that file.",
 		parameters: {
@@ -2008,7 +2050,7 @@ function registerPptdProjectTools(ctx, service) {
 			kind: "read"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_write_file",
 		description: "Create or replace one .pptd manifest or .page YAML file inside a workspace PPTD project. Replacing an existing file requires the SHA-256 returned by pptd_read_file.",
 		parameters: {
@@ -2099,7 +2141,7 @@ function registerPptdProjectTools(ctx, service) {
 			kind: "execute"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_add_asset",
 		description: "Copy one reviewed workspace image into a PPTD project under a new project-relative image path. The tool validates workspace confinement, byte limits, extension, and file signature.",
 		parameters: {
@@ -2176,7 +2218,7 @@ function registerPptdProjectTools(ctx, service) {
 			kind: "execute"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_import",
 		description: "Convert one workspace PPTX into a self-contained editable PPTD v2 project. Use this first when the user supplies a concrete PPTX template or example. Inspect and edit the generated manifest and page YAML with pptd_list_files, pptd_read_file, and pptd_write_file.",
 		parameters: {
@@ -2320,7 +2362,7 @@ function registerPptdProjectTools(ctx, service) {
 			kind: "execute"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "pptd_render",
 		description: "Convert the current workspace PPTD project directly into one editable PPTX and register its browser delivery. The host applies path, resource, format, and compiler safeguards inside this operation. When validation needs revision, returns status needs_revision with the complete check and does not export. Only status exported is a delivery. Every successful export creates a new public delivery folder and keeps the complete PPTD source plane beside the PPTX.",
 		parameters: {
@@ -2696,6 +2738,31 @@ function clearAutomaticPptContext(agent, staleOnly = false) {
 		});
 	}
 }
+const PPT_SURFACE_TOOLS = Object.freeze([
+	"ppt_template_create_project",
+	"pptd_check",
+	"pptd_list_files",
+	"pptd_read_file",
+	"pptd_write_file",
+	"pptd_add_asset",
+	"pptd_import",
+	"pptd_render",
+	"ppt_list_templates",
+	"ppt_get_template_reference",
+	"ppt_get_template_pages"
+]);
+const pptFoldedRestrictions = new WeakMap();
+function officeClusterOpen(state) {
+	return state?.officeCluster !== "folded";
+}
+function registerSurfaceTool(ctx, service, definition) {
+	return ctx.tools.register(definition, {
+		when: async ({ agent, signal }) => {
+			signal?.throwIfAborted?.();
+			return officeClusterOpen(await service.state(agent.id));
+		}
+	});
+}
 /** Register the DSH presentation tools and session Skill injection. */
 function registerPptTools(ctx, service) {
 	registerPptdProjectTools(ctx, service);
@@ -2706,9 +2773,26 @@ function registerPptTools(ctx, service) {
 		const scope = record(options.scope);
 		const sessionId = options.sessionId ?? scope?.id;
 		if (skill.name !== "office-pptx" || typeof sessionId !== "string") return inherited;
-		const active = (await service.state(sessionId)).presentationMode === "ppt";
+		const state = await service.state(sessionId);
+		if (!officeClusterOpen(state)) return { ...inherited, modelInvocable: false, userInvocable: false };
+		const active = state.presentationMode === "ppt";
 		return active ? { ...inherited, modelInvocable: false } : inherited;
 	});
+	ctx.on("agent/pre-step", async ({ agent }, next) => {
+		const folded = !officeClusterOpen(await service.state(agent.id));
+		const current = pptFoldedRestrictions.get(agent);
+		if (folded && !current) {
+			try {
+				pptFoldedRestrictions.set(agent, agent.ctx.tools.restrict({ deny: [...PPT_SURFACE_TOOLS] }));
+			} catch (error) {
+				ctx.logger?.warn?.(`dsh-ppt: unable to restrict PPT tools while Office is folded: ${error instanceof Error ? error.message : error}`);
+			}
+		} else if (!folded && current) {
+			current();
+			pptFoldedRestrictions.delete(agent);
+		}
+		return next();
+	}, { prepend: true });
 	ctx.systemPrompt.section({
 		name: "tool:dsh-ppt",
 		order: 117,
@@ -2759,7 +2843,7 @@ function registerPptTools(ctx, service) {
 			]
 		};
 	}, { prepend: true });
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "ppt_list_templates",
 		description: "List templates available to the DSH PPTD workflow.",
 		parameters: { workflow: {
@@ -2837,7 +2921,7 @@ function registerPptTools(ctx, service) {
 			kind: "read"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "ppt_get_template_reference",
 		description: "Load the selected template visual reference pack as safe 16:9 image attachments and PPTD page contracts.",
 		parameters: { template_id: {
@@ -2987,7 +3071,7 @@ function registerPptTools(ctx, service) {
 			kind: "read"
 		})
 	}));
-	ctx.tools.register(defineTool({
+	registerSurfaceTool(ctx, service, defineTool({
 		name: "ppt_get_template_pages",
 		description: "Read the semantic page index and optional PPTD point-layout references for one DSH template.",
 		parameters: {
@@ -3220,6 +3304,7 @@ async function apply(ctx, config) {
     ctx.provide('officeModes', {
         state: sessionId => service.state(sessionId),
         select: (sessionId, mode) => service.selectDocumentMode(sessionId, mode, { kind: 'user' }),
+        selectCluster: (sessionId, phase) => service.selectOfficeCluster(sessionId, phase, { kind: 'user' }),
         selectTemplate: (sessionId, template) => service.selectDocumentTemplate(sessionId, template, { kind: 'user' }),
         deselectTemplate: sessionId => service.deselectDocumentTemplate(sessionId, { kind: 'user' }),
         record: (sessionId, operation, facts) => service.mutate(sessionId, operation, { kind: 'agent' }, state => ({ state, value: true, summary: operation, facts }))

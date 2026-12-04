@@ -252,6 +252,8 @@ export interface GatewayModelProfile {
   maxTokens: number
   input?: Array<'text' | 'image'>
   reasoningEfforts?: Record<string, string>
+  /** pi-ai level id (`off`/`low`/…). Absent when the listing has no usable default. */
+  defaultEffort?: string
   price?: AccountModelPrice
 }
 
@@ -318,7 +320,7 @@ function readGatewayModel(value: unknown): GatewayModelProfile | undefined {
   if (contextWindow === undefined || maxTokens === undefined) return undefined
   const name = text(value.name, value.display_name, value.displayName) ?? value.id
   const input = readInput(value.architecture)
-  const reasoningEfforts = readReasoning(value.reasoning)
+  const reasoning = readReasoning(value.reasoning)
   const price = readModelPrice(value.pricing)
   return {
     id: value.id,
@@ -326,7 +328,10 @@ function readGatewayModel(value: unknown): GatewayModelProfile | undefined {
     contextWindow,
     maxTokens,
     ...(input ? { input } : {}),
-    ...(reasoningEfforts ? { reasoningEfforts } : {}),
+    ...(reasoning ? {
+      reasoningEfforts: reasoning.efforts,
+      ...(reasoning.defaultEffort ? { defaultEffort: reasoning.defaultEffort } : {})
+    } : {}),
     ...(price ? { price } : {})
   }
 }
@@ -407,7 +412,7 @@ function readInput(value: unknown): Array<'text' | 'image'> | undefined {
   return input.length > 0 ? input : undefined
 }
 
-function readReasoning(value: unknown): Record<string, string> | undefined {
+function readReasoning(value: unknown): { efforts: Record<string, string>; defaultEffort?: string } | undefined {
   if (!isRecord(value) || typeof value.mandatory !== 'boolean') return undefined
   if (value.default_enabled !== undefined && typeof value.default_enabled !== 'boolean') return undefined
   if (value.default_effort !== undefined && value.default_effort !== null && !isEffort(value.default_effort)) return undefined
@@ -419,7 +424,13 @@ function readReasoning(value: unknown): Record<string, string> | undefined {
     if (!isEffort(level) || (level === 'none' && value.mandatory)) continue
     efforts[level === 'none' ? 'off' : level] = level
   }
-  return Object.keys(efforts).some(level => level !== 'off') ? efforts : undefined
+  if (!Object.keys(efforts).some(level => level !== 'off')) return undefined
+  const raw = typeof value.default_effort === 'string' ? value.default_effort.trim().toLowerCase() : undefined
+  const defaultEffort = raw === 'none' ? 'off' : raw
+  return {
+    efforts,
+    ...(defaultEffort && Object.prototype.hasOwnProperty.call(efforts, defaultEffort) ? { defaultEffort } : {})
+  }
 }
 
 function text(...candidates: unknown[]): string | undefined {

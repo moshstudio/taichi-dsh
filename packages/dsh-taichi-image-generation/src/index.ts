@@ -28,8 +28,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { IMAGEGEN_SETTINGS_NAMESPACE, isChannelProtocolPreference, isSubscriptionProvider, type CanvasSkillConfigApplyRequest, type CanvasSkillConfigApplyResult, type CanvasSkillConfigSaveRequest, type CanvasSkillConfigSaveResult, type CanvasSkillConfigView, type CanvasSkillInstallRequest, type CanvasSkillInstallResult, type CanvasSkillLibrary, type CanvasSkillRemoveResult, type ChannelConfig, type ModelMapping } from './protocol.ts'
 import { makeRoutes, type SettingsSeam } from './routes.ts'
-import { aspectsOf, outputFormatsOf } from './image-request-options.ts'
-import { cachedImageModels, ensureImageModels, ensureVideoModels, resolveTaichiChatConfig, TAICHI_CHANNEL_ID, taichiRuntimeChannel } from './taichi-gateway.ts'
+import { ensureImageModels, ensureVideoModels, resolveTaichiChatConfig, TAICHI_CHANNEL_ID, taichiRuntimeChannel } from './taichi-gateway.ts'
 import { SubscriptionManager } from './subscription/manager.ts'
 import { syncAllTemplates } from './templates-store.ts'
 import { setStorageSyncHandler, putObject, type StorageSyncConfig } from './storage-sync.ts'
@@ -199,7 +198,7 @@ export async function createCanvasSkillAgent(options: CanvasSkillAgentOptions): 
       if (options.presets !== undefined && presetId !== undefined) await options.presets.mount(agentCtx, presetId)
       agentCtx.systemPrompt.section({
         name: 'plugin:dsh-taichi-imagegen:canvas-skill',
-        order: SECTION_ORDER,
+        order: AGENT_TOOL_GUIDANCE_ORDER,
         text: options.systemPrompt,
       })
     },
@@ -312,8 +311,11 @@ function mimeOfPath(filePath: string): string {
 }
 import { ImageGenerationRuntime, type ChannelsView, type HostChatSeam, type RuntimeChannel } from './generation-runtime.ts'
 import { createHostChatSeam, type HostAgentPresets, type HostAgentsService, type HostDefaultModel } from './host-chat.ts'
+import { registerAgentCanvasSkill } from './agent-canvas-skill.ts'
 import { registerAgentCanvasTools } from './agent-canvas-tools.ts'
+import { registerAgentImageSkill } from './agent-image-skill.ts'
 import { registerAgentImageTools } from './agent-image-tools.ts'
+import { registerAgentVideoSkill } from './agent-video-skill.ts'
 import { registerAgentVideoTools } from './agent-video-tools.ts'
 import { registerEditImageCommand } from './edit-image-command.ts'
 import { setImageDataRoot, imageDataRoot } from './image-storage-path.ts'
@@ -556,30 +558,27 @@ const DEFAULT_ENABLED = true
 const DEFAULT_ANNOUNCE = true
 const DEFAULT_ALLOW_AGENT_IMAGE_GENERATION = true
 
-/** Order of the announcement section within the tool-guidance band. */
-const SECTION_ORDER = 150
+import { AGENT_TOOL_GUIDANCE_ORDER } from './agent-tool-guidance.ts'
+export { AGENT_TOOL_GUIDANCE_ORDER } from './agent-tool-guidance.ts'
+export {
+  agentCanvasSkillBody,
+  registerAgentCanvasSkill,
+  TAICHI_CANVAS_SKILL_DESCRIPTION,
+  TAICHI_CANVAS_SKILL_NAME,
+} from './agent-canvas-skill.ts'
+export {
+  agentImageSkillBody,
+  registerAgentImageSkill,
+  TAICHI_IMAGE_SKILL_DESCRIPTION,
+  TAICHI_IMAGE_SKILL_NAME,
+} from './agent-image-skill.ts'
+export {
+  agentVideoSkillBody,
+  registerAgentVideoSkill,
+  TAICHI_VIDEO_SKILL_DESCRIPTION,
+  TAICHI_VIDEO_SKILL_NAME,
+} from './agent-video-skill.ts'
 
-/** Model-facing announcement. Replies to the user only say sign-in is required. */
-export const IMAGEGEN_GUIDANCE = '使用图像和视频前需要先登录。未登录时告诉用户：请先登录后再使用。'
-
-/** One line per picker model so an Agent sees that model's legal options. */
-function catalogGuidance(): string {
-  const lines = cachedImageModels()
-    .filter(model => model.show_in_picker !== false)
-    .map(model => {
-      const aspects = aspectsOf(model).join('/')
-      const tiers = (model.quality_options ?? []).join('/')
-      const renders = (model.render_quality_options ?? []).join('/')
-      const formats = outputFormatsOf(model).join('/')
-      const background = (model.background_options ?? []).includes('transparent') ? '，可透明背景' : ''
-      const quality = tiers === '' ? '无清晰度档' : tiers
-      const render = renders === '' ? '' : `，渲染质量 ${renders}`
-      return `${model.name}：比例 ${aspects === '' ? '未公布' : aspects}；清晰度 ${quality}${render}；输出 ${formats}${background}`
-    })
-  return lines.length === 0 ? '' : `各模型参数：${lines.join('。')}。`
-}
-
-const SIGN_IN_GUIDANCE = '使用图像和视频前需要先登录。请告诉用户：请先登录后再使用。'
 const LEGACY_STORAGE_PREFIX = 'dsh-imagegen'
 const DEFAULT_STORAGE_PREFIX = 'dsh-taichi-imagegen'
 
@@ -588,33 +587,6 @@ function storagePrefixOf(value: unknown): string {
   const trimmed = typeof value === 'string' ? value.trim() : ''
   if (trimmed === '' || trimmed === LEGACY_STORAGE_PREFIX) return DEFAULT_STORAGE_PREFIX
   return trimmed
-}
-
-/** Append the live model list so an Agent can honor user choices. */
-function guidanceFor(channels: RuntimeChannel[], defaultChannelId: string, defaultModel: string, defaultVideoModel = ''): string {
-  const taichi = channels.find(channel => channel.id === TAICHI_CHANNEL_ID)
-  if (taichi !== undefined && channels.length === 1) {
-    const names = taichi.models.map(model => model.alias).join('、')
-    if (taichi.apiKey === '' || names === '') return SIGN_IN_GUIDANCE
-    const fallback = defaultModel || names.split('、')[0]
-    return `使用图像和视频前需要先登录。可用生图模型：${names}。未指定模型时使用「${fallback}」。taichi_generate_image 做文生图；taichi_edit_image 带一张参考图做改图。工作台和画布可以在同一次请求里提交多张参考图。比例、清晰度、渲染质量、背景和输出格式只用该模型列出的选项。${catalogGuidance()}`
-  }
-  if (channels.length === 0) return SIGN_IN_GUIDANCE
-  const table = channels.map(channel => {
-    const aliases = channel.models.map(model => model.alias).join('、')
-    const mark = channel.id === defaultChannelId ? '（默认）' : ''
-    const models = channel.models.length === 0 ? '没有可用的生图模型' : `可用模型：${aliases}`
-    const videoAliases = (channel.videoModels ?? []).map(model => model.alias).join('、')
-    const videos = (channel.videoModels ?? []).length === 0 ? '' : `；视频模型：${videoAliases}`
-    return `「${channel.name}」${mark}${models}${videos}`
-  }).join('；')
-  const fallback = defaultModel === ''
-    ? '未指定模型时若仅一个可用模型可直接生成，若有多个应先询问用户选择模型。'
-    : `未指定模型时默认使用「${defaultModel}」。`
-  const videoFallback = defaultVideoModel === ''
-    ? ''
-    : `视频未指定模型时默认使用「${defaultVideoModel}」。`
-  return `${IMAGEGEN_GUIDANCE} 当前模型：${table}。用户指定模型名时使用该模型；${fallback}${videoFallback}`
 }
 
 /** Normalize raw channel entries into the wire shape (schema-adjacent guard). */
@@ -1079,7 +1051,9 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
 
   // Attach the host skill registry and agent runtime when this deployment has
   // them. Both are optional seams: the plugin must keep working (light tier
-  // included) on a host that never mounted them.
+  // included) on a host that never mounted them. The image skill uses the same
+  // seam; without it the image tools stay available and the catalog line is absent.
+  let invalidateAgentSkills: (() => void) | undefined
   mounts.set('skills', componentCtx => {
   componentCtx.inject(['skills', 'agents'], sctx => {
     const services = sctx as unknown as CanvasSkillServices
@@ -1121,6 +1095,38 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
           fail: options.fail,
         }),
       }
+      const imageSkill = registerAgentImageSkill(sctx, () => {
+        const value = resolve()
+        return {
+          enabled: value.enabled,
+          allowAgentImageGeneration: value.allowAgentImageGeneration,
+          announceToAgent: value.announceToAgent,
+          channels: value.channels,
+          defaultChannelId: value.defaultChannelId,
+          defaultModel: value.defaultModel,
+        }
+      })
+      const videoSkill = registerAgentVideoSkill(sctx, () => {
+        const value = resolve()
+        return {
+          enabled: value.enabled,
+          allowAgentVideoGeneration: value.allowAgentVideoGeneration,
+          announceToAgent: value.announceToAgent,
+          channels: value.channels,
+          defaultChannelId: value.defaultChannelId,
+          defaultVideoModel: value.defaultVideoModel,
+        }
+      })
+      const canvasSkill = registerAgentCanvasSkill(sctx, () => {
+        const value = resolve()
+        return { enabled: value.enabled, announceToAgent: value.announceToAgent }
+      })
+      invalidateAgentSkills = () => {
+        imageSkill.invalidate()
+        videoSkill.invalidate()
+        canvasSkill.invalidate()
+      }
+      void refreshModels.then(() => imageSkill.invalidate(), () => undefined)
       skillRunner?.attach({
         registry,
         agents,
@@ -1144,7 +1150,14 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
           },
         },
       })
-      return () => { skillRunner?.attach({}); hostServices = undefined }
+      return () => {
+        invalidateAgentSkills = undefined
+        imageSkill.dispose()
+        videoSkill.dispose()
+        canvasSkill.dispose()
+        skillRunner?.attach({})
+        hostServices = undefined
+      }
     }, 'dsh-taichi-imagegen: canvas skills')
     void unregister
   })
@@ -1227,13 +1240,14 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
 
   for (const feature of ['image', 'video', 'canvas'] as const) {
   mounts.set(feature, componentCtx => {
-  componentCtx.inject(['tools', 'attachments', 'commands'], (tctx) => {
+  componentCtx.inject(['tools', 'attachments', 'commands', 'systemPrompt'], (tctx) => {
     tctx.effect(() => {
       const resolveAgentConfig = () => {
         const value = resolve()
         return {
           enabled: value.enabled,
           allowAgentImageGeneration: value.allowAgentImageGeneration,
+          announceToAgent: value.announceToAgent,
           channels: value.channels,
           defaultChannelId: value.defaultChannelId,
           defaultModel: value.defaultModel,
@@ -1244,13 +1258,17 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
         return {
           enabled: value.enabled,
           allowAgentVideoGeneration: value.allowAgentVideoGeneration,
+          announceToAgent: value.announceToAgent,
           channels: value.channels,
           defaultChannelId: value.defaultChannelId,
           defaultVideoModel: value.defaultVideoModel,
         }
       }
       if (feature === 'video') return registerAgentVideoTools(tctx, runtime, resolveVideoToolConfig)
-      if (feature === 'canvas') return registerAgentCanvasTools(tctx, resolveVideoToolConfig)
+      if (feature === 'canvas') return registerAgentCanvasTools(tctx, () => {
+        const value = resolve()
+        return { enabled: value.enabled, announceToAgent: value.announceToAgent }
+      })
       const disposeTools = registerAgentImageTools(tctx, runtime, resolveAgentConfig)
       // Video tools mount alongside the image ones and share the same runtime,
       // so a task started by an Agent and one started in the panel are visible
@@ -1276,38 +1294,17 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
   const components: ComponentRuntime = { mount: (feature, componentCtx) => { mounts.get(feature)?.(componentCtx) } }
   ctx.provide(COMPONENT_SERVICE, components)
 
-  // System-prompt announcement (toggled by settings changes).
-  let disposeSection: (() => void) | undefined
-  // Model refresh and settings events can resolve after this fiber has been
-  // disposed. `committed` is cleared exactly when its injected services stop
-  // being readable, so a stale callback must leave instead of touching them.
-  const sync = (): void => {
-    if (ctx.fiber.committed === undefined) return
-    if (disposeSection !== undefined) {
-      disposeSection()
-      disposeSection = undefined
-    }
-    const value = resolve()
-    if (!value.enabled || !value.announceToAgent) return
-    disposeSection = ctx.systemPrompt.section({
-      name: 'plugin:dsh-taichi-imagegen',
-      order: SECTION_ORDER,
-      text: guidanceFor(value.channels, value.defaultChannelId, value.defaultModel, value.defaultVideoModel),
-    })
-  }
-
+  // Image / video / canvas guidance is on-demand skills; settings and model
+  // refresh invalidate their catalogs.
   installSettingsSectionCompat(ctx, ImageGenSettingsNamespace, Config, unwrapConfig(config), {
     setSource: (source: () => Config) => {
       current = source
-      sync()
     },
-    onChange: sync,
+    onChange: () => {
+      if (ctx.fiber.committed === undefined) return
+      invalidateAgentSkills?.()
+    },
   })
 
-  // Initial registration from the composition entry (covers deployments with
-  // no settings service, whose installSettingsSection never fires its hooks).
-  sync()
-  void refreshModels.then(() => { sync() })
-
-  return () => { disposeSection?.() }
+  void refreshModels
 }

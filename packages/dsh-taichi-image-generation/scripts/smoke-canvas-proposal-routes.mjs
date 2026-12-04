@@ -117,9 +117,9 @@ const check = (name, fn) => checks.push({ name, fn })
 /** 拿一个真的空画布 + 一个真提案（走 Agent 工具，不手写 change 形状）。 */
 async function seed (title) {
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title }, {})
-  const view = await registered.get('taichi_add_canvas_node').execute({
+  const view = await registered.get('taichi_canvas_node').execute({ action: 'add',
     canvas_id: created.id, type: 'config', title: '出图', prompt: '凌晨的海面',
   }, {})
   return { canvasId: created.id, proposalId: view.proposalId, nodeId: view.nodes.find(node => node.title === '出图').id }
@@ -133,7 +133,7 @@ check('R1 list returns the pending change and nothing has been written', async (
   assert.equal(listed.ok, true, `list should succeed: ${JSON.stringify(listed)}`)
   assert.equal(listed.proposals.length, 1)
   assert.equal(listed.proposals[0].id, proposalId)
-  assert.equal(listed.proposals[0].tool, 'taichi_add_canvas_node')
+  assert.equal(listed.proposals[0].tool, 'taichi_canvas_node')
   assert.match(listed.proposals[0].summary, /节点/, 'the summary is user-facing copy, not a tool name')
   // 关键：列一次不该顺带落盘。
   assert.equal((await canvasStore.read(canvasId)).nodes.length, 0, 'listing must not touch the canvas')
@@ -194,13 +194,13 @@ check('R5 accepting one of several proposals does not invalidate the rest', asyn
   // 正确的不变量是：**接受一条不该让后面的作废**。覆盖用户编辑这件事由
   // `apply` 的增量语义 + `save(next, current.revision)` 的乐观锁分别负责。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '三条' }, {})
-  let view = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'A' }, {})
+  let view = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'A' }, {})
   const a = view.nodes.find(node => node.title === 'A').id
-  view = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: 'C' }, {})
+  view = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: 'C' }, {})
   const c = view.nodes.find(node => node.title === 'C').id
-  await registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: c }, {})
+  await registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: a, to_node_id: c }, {})
 
   const pending = await post(PROPOSALS, { canvasId: created.id })
   assert.equal(pending.proposals.length, 3, 'three separate steps')
@@ -224,9 +224,9 @@ check('R5b a user edit made after the proposal is not reverted by accepting it',
   // baseRevision 不再被当作闸门，所以必须单独证明「用户的编辑不会被我回退」。
   // 这是去掉那道比较之后唯一真正的风险点。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '不覆盖' }, {})
-  const view = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'Agent 想加的' }, {})
+  const view = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'Agent 想加的' }, {})
   const proposalId = view.proposalId
 
   // 用户在接受之前：改标题、并另加一个自己的节点。
@@ -250,14 +250,14 @@ check('R5b a user edit made after the proposal is not reverted by accepting it',
 check('R5c a proposal whose node was deleted is still refused', async () => {
   // 这是现在唯一还会被判「过期」的情形：提案点名的节点已经不在了。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '幽灵2' }, {})
   const before = await canvasStore.read(created.id)
   const seeded = await canvasStore.save({
     ...before,
     nodes: [{ id: 'gone', type: 'text', title: '会被删掉', x: 0, y: 0, width: 200, height: 80 }],
   }, before.revision)
-  await registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: 'gone', title: '改过的' }, {})
+  await registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: 'gone', title: '改过的' }, {})
 
   // 用户在接受之前把它删了。
   await canvasStore.save({ ...seeded, nodes: [] }, seeded.revision)
@@ -280,7 +280,7 @@ check('R5d a stale proposal no longer blocks the ones queued behind it', async (
   // proposal-stale，队列一动不动。R5c 钉住了「它会被移除」，这里钉住那个
   // 移除**换来**的东西：后面的提案立刻能应用。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '队首卡住' }, {})
   const before = await canvasStore.read(created.id)
   const seeded = await canvasStore.save({
@@ -289,15 +289,15 @@ check('R5d a stale proposal no longer blocks the ones queued behind it', async (
   }, before.revision)
 
   // 第 1 条：改那个即将被删的节点。第 2 条：加一个新节点（本身没问题）。
-  await registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: 'doomed', title: '改过的' }, {})
-  await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '后来的' }, {})
+  await registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: 'doomed', title: '改过的' }, {})
+  await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '后来的' }, {})
 
   // 用户删掉 doomed，第 1 条于是永远对不上。
   await canvasStore.save({ ...seeded, nodes: [] }, seeded.revision)
 
   const queue = (await post(PROPOSALS, { canvasId: created.id })).proposals
   assert.equal(queue.length, 2)
-  assert.equal(queue[0].tool, 'taichi_update_canvas_node', 'the stale one is at the head')
+  assert.equal(queue[0].tool, 'taichi_canvas_node', 'the stale one is at the head')
 
   const refused = await post(ACCEPT, { canvasId: created.id, proposalId: queue[0].id })
   assert.equal(refused.ok, false)
@@ -323,7 +323,7 @@ check('R5f a proposal with a non-string title never reaches the queue', async ()
   const dir = join(home, 'dsh-taichi-imagegen', 'canvas', 'proposals')
   const document = await canvasStore.read(canvasId)
   writeFileSync(join(dir, 'bad-title.json'), JSON.stringify({
-    id: 'bad-title', canvasId, tool: 'taichi_update_canvas_node',
+    id: 'bad-title', canvasId, tool: 'taichi_canvas_node',
     summary: '改名为「3」', counts: { title: 3 },
     baseRevision: document.revision, createdAt: Date.now() - 1000,
     change: { title: 3 },
@@ -363,7 +363,7 @@ check('R5g a proposal whose result would be an invalid document is removed, not 
   const addedNodeId = (await proposalStore.list(canvasId))[0].change.addedNodes[0].id
   // createdAt 更小 → 排在健康那条前面，正是会堵住队列的位置。
   writeFileSync(join(dir, 'bad-patch.json'), JSON.stringify({
-    id: 'bad-patch', canvasId, tool: 'taichi_update_canvas_node',
+    id: 'bad-patch', canvasId, tool: 'taichi_canvas_node',
     summary: '重命名节点', counts: { updatedNodes: 1 },
     baseRevision: document.revision, createdAt: Date.now() - 1000,
     change: { updatedNodes: [{ id: 'target', fields: { title: 3 } }] },
@@ -400,7 +400,7 @@ check('R5h a connection patch naming a role this build does not know is skipped 
   const dir = join(home, 'dsh-taichi-imagegen', 'canvas', 'proposals')
   const document = await canvasStore.read(canvasId)
   writeFileSync(join(dir, 'bad-role.json'), JSON.stringify({
-    id: 'bad-role', canvasId, tool: 'taichi_connect_canvas_nodes',
+    id: 'bad-role', canvasId, tool: 'taichi_canvas_connection',
     summary: '改角色', counts: { updatedConnections: 1 },
     baseRevision: document.revision, createdAt: Date.now() - 1000,
     change: { updatedConnections: [{ id: 'edge-x', role: 'middle' }] },
@@ -417,10 +417,10 @@ check('F17 removing a node also drops it from any group it belonged to', async (
   // 两个 id，其中一个是死的。画布自己删节点走 `pruneGroupsField`，提案这条
   // 路径漏了它。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '分组' }, {})
   for (const title of ['A', 'B']) {
-    const view = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title }, {})
+    const view = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title }, {})
     await proposalStore.acceptOne(created.id, view.proposalId)
   }
   const seeded = await canvasStore.read(created.id)
@@ -430,7 +430,7 @@ check('F17 removing a node also drops it from any group it belonged to', async (
     groups: [{ id: 'g1', title: '镜头一', nodeIds: ids }],
   }, seeded.revision)
 
-  const removed = await registered.get('taichi_remove_canvas_node').execute({ canvas_id: created.id, node_id: ids[0] }, {})
+  const removed = await registered.get('taichi_canvas_node').execute({ action: 'remove', canvas_id: created.id, node_id: ids[0] }, {})
   assert.equal((await proposalStore.acceptOne(created.id, removed.proposalId)).ok, true)
 
   const after = await canvasStore.read(created.id)
@@ -438,7 +438,7 @@ check('F17 removing a node also drops it from any group it belonged to', async (
 
   // 组里最后一个成员也删掉时，整个组该消失（`pruneGroups` 的语义），而不是
   // 留下一个零成员的框。
-  const last = await registered.get('taichi_remove_canvas_node').execute({ canvas_id: created.id, node_id: ids[1] }, {})
+  const last = await registered.get('taichi_canvas_node').execute({ action: 'remove', canvas_id: created.id, node_id: ids[1] }, {})
   await proposalStore.acceptOne(created.id, last.proposalId)
   assert.equal((await canvasStore.read(created.id)).groups, undefined, 'an emptied group leaves no field behind')
 })
@@ -447,14 +447,14 @@ check('F18 pruning groups never invents the field on a canvas that never had one
   // 1429 份老画布都没有 `groups` 字段。第一次删节点就写出一个 `groups: []`
   // 等于改写了每一份用户文档——这与 `withRole(x, 'input')` 删字段同一策略。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '没分组' }, {})
-  const added = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'A' }, {})
+  const added = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'A' }, {})
   await proposalStore.acceptOne(created.id, added.proposalId)
   const nodeId = (await canvasStore.read(created.id)).nodes[0].id
   assert.equal((await canvasStore.read(created.id)).groups, undefined)
 
-  const removed = await registered.get('taichi_remove_canvas_node').execute({ canvas_id: created.id, node_id: nodeId }, {})
+  const removed = await registered.get('taichi_canvas_node').execute({ action: 'remove', canvas_id: created.id, node_id: nodeId }, {})
   await proposalStore.acceptOne(created.id, removed.proposalId)
   const after = await canvasStore.read(created.id)
   assert.equal(after.groups, undefined, 'no groups key appeared')
@@ -466,37 +466,37 @@ check('F19 omitting x/y puts the node in a new column instead of stacking at the
   // existing nodes」，实现却把缺省钉成 0,0——探针实测 A/B/C 三个节点坐标全
   // 是 (0,0)，Agent 加几个用户就只能看到最上面那一个。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '摆放' }, {})
-  const first = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'A' }, {})
+  const first = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'A' }, {})
   await proposalStore.acceptOne(created.id, first.proposalId)
   assert.equal(first.nodes[0].x, 0, 'the first node starts at the origin')
 
-  const second = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'B' }, {})
+  const second = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'B' }, {})
   const b = second.nodes.find(node => node.title === 'B')
   assert.ok(b.x > first.nodes[0].x + first.nodes[0].width, `B must land to the right of A, not on top of it: ${b.x}`)
   assert.equal(b.y, 0)
 
   // 模型给了坐标就照用，不能被自动摆放覆盖。
-  const placed = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'C', x: -400, y: 250 }, {})
+  const placed = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'C', x: -400, y: 250 }, {})
   const c = placed.nodes.find(node => node.title === 'C')
   assert.equal(c.x, -400)
   assert.equal(c.y, 250)
 })
 
 check('F20 the size arguments the node builder honours are declared in the schema', async () => {
-  // `createNode` 一直在读 `width` / `height`，但 `taichi_add_canvas_node` 的 schema 里
+  // `createNode` 一直在读 `width` / `height`，但 `taichi_canvas_node` 的 schema 里
   // 没有它们。这不是「能不能用」的问题——传了确实生效——而是模型只能靠猜。
   // 声明与实现的这一处偏差，测的是「模型读得到的契约」与「代码真正接受的
   // 参数」是同一份。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
-  const properties = registered.get('taichi_add_canvas_node').parameters.properties
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
+  const properties = registered.get('taichi_canvas_node').parameters.properties
   assert.equal(properties.width?.type, 'number', 'width is honoured, so it must be declared')
   assert.equal(properties.height?.type, 'number', 'height is honoured, so it must be declared')
 
   const created = await registered.get('taichi_create_canvas').execute({ title: '尺寸' }, {})
-  const view = await registered.get('taichi_add_canvas_node').execute({
+  const view = await registered.get('taichi_canvas_node').execute({ action: 'add',
     canvas_id: created.id, type: 'image', title: '宽一点', width: 900, height: 600,
   }, {})
   assert.equal(view.nodes[0].width, 900, 'the declared argument actually takes effect')
@@ -509,13 +509,13 @@ check('F21 a config node says what it produces, and the Agent can make a video o
   // 「metadata.mode 没设就写成 image」——`metadata.mode` 此前从来没被赋过值，
   // 于是恒为真，Agent 根本造不出视频配置节点。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '模式' }, {})
 
-  const plain = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: '出图', prompt: '灯塔' }, {})
+  const plain = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: '出图', prompt: '灯塔' }, {})
   assert.equal(plain.nodes[0].mode, 'image', 'the default still reads as image')
 
-  const video = await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: '插帧', mode: 'video' }, {})
+  const video = await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: '插帧', mode: 'video' }, {})
   assert.equal(video.nodes.find(node => node.title === '插帧').mode, 'video', 'a video config node is expressible')
   assert.equal((await registered.get('taichi_read_canvas').execute({ canvas_id: created.id }, {})).nodes.find(node => node.title === '插帧').mode, 'video',
     'and taichi_read_canvas reports it back')
@@ -523,7 +523,7 @@ check('F21 a config node says what it produces, and the Agent can make a video o
   // 非法值由参数 schema 的 enum 挡下（宿主在调用前就拒），比工具里再校验
   // 更早。这里断言的是「有东西挡住了」，具体措辞交给框架。
   await assert.rejects(
-    async () => await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: '错的', mode: 'audio' }, {}),
+    async () => await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: '错的', mode: 'audio' }, {}),
     /mode.*(image|enum)|Unknown config mode/,
   )
 })
@@ -534,11 +534,11 @@ check('R5e proposals made back to back come back in the order they were proposed
   // 也跟着随机（八次里两次被重排）。用户看到的是「先加节点、再连线」被翻成
   // 「先连线、后加节点」。
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '连续提案' }, {})
   const titles = ['第一步', '第二步', '第三步', '第四步', '第五步']
   for (const title of titles) {
-    await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title }, {})
+    await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title }, {})
   }
   const queue = (await post(PROPOSALS, { canvasId: created.id })).proposals
   assert.deepEqual(
@@ -566,11 +566,11 @@ check('R6 a proposal cannot be accepted onto another canvas', async () => {
 
 check('R7 discard removes one, discard-all removes the rest, canvas never changes', async () => {
   const registered = new Map()
-  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} } } }, () => ({ enabled: true }))
+  registerAgentCanvasTools({ tools: { register (definition) { registered.set(definition.name, definition); return () => {} }, get () { return undefined } }, systemPrompt: { section () { return () => {} } } }, () => ({ enabled: true }))
   const created = await registered.get('taichi_create_canvas').execute({ title: '丢弃' }, {})
-  await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '一' }, {})
-  await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '二' }, {})
-  await registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '三' }, {})
+  await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '一' }, {})
+  await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '二' }, {})
+  await registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '三' }, {})
   const before = await post(PROPOSALS, { canvasId: created.id })
   assert.equal(before.proposals.length, 3)
 

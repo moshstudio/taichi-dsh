@@ -54,7 +54,13 @@ async function fixture(existingRoot) {
         skills: pluginCtx.skills,
         on: pluginCtx.on.bind(pluginCtx),
         get: pluginCtx.get.bind(pluginCtx),
-        tools: { register: (tool) => tools.push(tool) },
+        tools: {
+          register: (tool, options) => {
+            tools.push({ ...tool, when: options?.when })
+            return () => {}
+          },
+          restrict: () => () => {},
+        },
         connection: { rpc: { handle: (_route, handler) => { rpc = handler } } }
       }
       await apply(host, { root })
@@ -196,6 +202,45 @@ describe('PPT instructions follow the session composer button', () => {
     await f.preStep(disabled)
     expect(automaticMessages(enabled)).toHaveLength(2)
     expect(automaticMessages(disabled)).toEqual([])
+  })
+
+  it('clears the selected template when leaving PPT mode', async () => {
+    const f = await fixture()
+    const agent = await f.agent()
+    await f.toggle(agent, true)
+    const catalog = await f.rpc('template/catalog', { sessionId: agent.id })
+    const template = catalog.value.data.templates.find(item => item.origin === 'built-in')
+    expect(template).toBeDefined()
+    expect((await f.rpc('template/select', { sessionId: agent.id, templateId: template.id, mode: 'ppt' })).value.status).toBe('ok')
+    expect((await f.rpc('state', { sessionId: agent.id })).value.data.selectedTemplateId).toBe(template.id)
+    await f.toggle(agent, false)
+    const state = (await f.rpc('state', { sessionId: agent.id })).value.data
+    expect(state.presentationMode ?? null).toBeNull()
+    expect(state.selectedTemplateId ?? null).toBeNull()
+  })
+
+  it('hides PPT tools and office-pptx for a folded session only', async () => {
+    const f = await fixture()
+    f.ctx.skills.register({ name: 'office-pptx', description: 'office-pptx', content: 'General office-pptx', source: 'bundled' })
+    const folded = await f.agent()
+    const open = await f.agent()
+    expect((await f.rpc('office-cluster', { sessionId: folded.id, phase: 'folded' })).value.status).toBe('ok')
+    expect((await f.rpc('state', { sessionId: folded.id })).value.data.officeCluster).toBe('folded')
+    expect((await f.rpc('state', { sessionId: open.id })).value.data.officeCluster ?? 'expanded').toBe('expanded')
+    const signal = new AbortController().signal
+    const listTemplates = f.tools.find(tool => tool.name === 'ppt_list_templates')
+    const render = f.tools.find(tool => tool.name === 'pptd_render')
+    expect(listTemplates?.when).toBeTypeOf('function')
+    expect(await listTemplates.when({ agent: folded, modelSelection: { provider: 'taichi', model: 'x' }, signal })).toBe(false)
+    expect(await render.when({ agent: folded, modelSelection: { provider: 'taichi', model: 'x' }, signal })).toBe(false)
+    expect(await listTemplates.when({ agent: open, modelSelection: { provider: 'taichi', model: 'x' }, signal })).toBe(true)
+    expect(await render.when({ agent: open, modelSelection: { provider: 'taichi', model: 'x' }, signal })).toBe(true)
+    expect(isModelInvocable(await f.ctx.skills.get('office-pptx', { scope: folded, sessionId: folded.id }))).toBe(false)
+    expect(isUserInvocable(await f.ctx.skills.get('office-pptx', { scope: folded, sessionId: folded.id }))).toBe(false)
+    expect(isModelInvocable(await f.ctx.skills.get('office-pptx', { scope: open, sessionId: open.id }))).toBe(true)
+    expect((await f.rpc('office-cluster', { sessionId: folded.id, phase: 'expanded' })).value.status).toBe('ok')
+    expect(await listTemplates.when({ agent: folded, modelSelection: { provider: 'taichi', model: 'x' }, signal })).toBe(true)
+    expect(isModelInvocable(await f.ctx.skills.get('office-pptx', { scope: folded, sessionId: folded.id }))).toBe(true)
   })
 
   it('retires only automatic instructions when turned off, and reloads them on reactivation', async () => {

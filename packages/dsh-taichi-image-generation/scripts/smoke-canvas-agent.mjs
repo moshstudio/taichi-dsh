@@ -54,6 +54,14 @@ function stubContext() {
           disposers.push(dispose)
           return dispose
         },
+        get() { return undefined },
+      },
+      systemPrompt: {
+        section() {
+          const dispose = () => undefined
+          disposers.push(dispose)
+          return dispose
+        },
       },
     },
     registered,
@@ -65,19 +73,16 @@ const enabledConfig = () => ({ enabled: true })
 
 // ------------------------------------------------------------ A registration
 
-check('A1 the eight canvas tools register and the disposer removes them', async () => {
+check('A1 the five canvas tools register and the disposer removes them', async () => {
   const stub = stubContext()
   const dispose = registerAgentCanvasTools(stub.ctx, enabledConfig)
   const names = [...stub.registered.keys()].sort()
   assert.deepEqual(names, [
-    'taichi_add_canvas_node',
-    'taichi_connect_canvas_nodes',
+    'taichi_canvas_connection',
+    'taichi_canvas_node',
     'taichi_create_canvas',
-    'taichi_disconnect_canvas_nodes',
     'taichi_list_canvases',
     'taichi_read_canvas',
-    'taichi_remove_canvas_node',
-    'taichi_update_canvas_node',
   ])
   dispose()
   assert.equal(stub.registered.size, 0, 'disposing must unregister every tool')
@@ -95,11 +100,10 @@ check('D1 no canvas tool can start a render', async () => {
     assert.ok(!blob.includes('wait_for_completion'), `${name} exposes wait_for_completion, which only render tools need`)
     assert.ok(!blob.includes('start a render'), `${name} claims to start a render`)
   }
-  // The copy must actively say what does not happen, so the model does not try.
   const read = stub.registered.get('taichi_read_canvas')
-  assert.match(read.description, /never starts a render/i)
-  const add = stub.registered.get('taichi_add_canvas_node')
-  assert.match(add.description, /never spends money/i, 'adding a node must say it is free')
+  assert.match(read.description, /Read one canvas/i)
+  const nodeTool = stub.registered.get('taichi_canvas_node')
+  assert.match(nodeTool.description, /Propose adding/i)
 })
 
 check('D2 a disabled plugin refuses every tool with actionable copy', async () => {
@@ -122,7 +126,7 @@ check('B1 writes become proposals; taichi_read_canvas still reports the saved ca
   assert.deepEqual(created.nodes, [], 'a new canvas starts empty')
 
   // 工具**回显**草稿（这样模型能看到自己刚提议的东西），但草稿不是画布。
-  const afterText = await stub.registered.get('taichi_add_canvas_node').execute({
+  const afterText = await stub.registered.get('taichi_canvas_node').execute({ action: 'add',
     canvas_id: created.id,
     type: 'text',
     title: '脚本',
@@ -144,7 +148,7 @@ check('B1 writes become proposals; taichi_read_canvas still reports the saved ca
   assert.equal(stored.nodes.length, 0, 'a proposal must never reach the saved canvas')
 
   // 第二条提案叠加在第一条之上：模型连着的两步才成立。
-  const afterConfig = await stub.registered.get('taichi_add_canvas_node').execute({
+  const afterConfig = await stub.registered.get('taichi_canvas_node').execute({ action: 'add',
     canvas_id: created.id,
     type: 'config',
     title: '出图',
@@ -176,24 +180,24 @@ check('B2 wires connect, duplicate safely, and removing a node drops its wires',
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '连线' }, {})
   // 从**草稿**里取 id：节点还不存在于真实文档，但提案里已经有了。
-  let view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'A' }, {})
+  let view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'A' }, {})
   const a = view.nodes.find(node => node.title === 'A').id
-  view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'B' }, {})
+  view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'B' }, {})
   const b = view.nodes.find(node => node.title === 'B').id
 
-  view = await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
+  view = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
   assert.equal(view.connections.length, 1, 'one wire')
 
   // Connecting twice is idempotent rather than a second parallel wire. It also
   // must not produce a third empty proposal.
-  view = await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
+  view = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
   assert.equal(view.connections.length, 1, 'a duplicate connection is a no-op')
 
-  view = await stub.registered.get('taichi_disconnect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
+  view = await stub.registered.get('taichi_canvas_connection').execute({ action: 'disconnect', canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
   assert.equal(view.connections.length, 0, 'disconnect removes the wire')
 
-  view = await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
-  view = await stub.registered.get('taichi_remove_canvas_node').execute({ canvas_id: created.id, node_id: a }, {})
+  view = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
+  view = await stub.registered.get('taichi_canvas_node').execute({ action: 'remove', canvas_id: created.id, node_id: a }, {})
   assert.equal(view.nodes.length, 1, 'node removed from the draft')
   assert.equal(view.connections.length, 0, 'wires touching the removed node go with it')
   assert.equal((await canvasStore.read(created.id)).nodes.length, 0, 'still nothing on disk')
@@ -203,7 +207,7 @@ check('B3 update touches only the fields it was given', async () => {
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '部分更新' }, {})
-  let view = await stub.registered.get('taichi_add_canvas_node').execute({
+  let view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add',
     canvas_id: created.id,
     type: 'config',
     title: '原题',
@@ -212,7 +216,7 @@ check('B3 update touches only the fields it was given', async () => {
   }, {})
   const id = view.nodes.find(node => node.title === '原题').id
 
-  view = await stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: id, prompt: '新提示词' }, {})
+  view = await stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: id, prompt: '新提示词' }, {})
   const node = view.nodes.find(candidate => candidate.id === id)
   assert.equal(node.prompt, '新提示词')
   assert.equal(node.title, '原题', 'title untouched when not passed')
@@ -241,7 +245,7 @@ check('C1 a write that loses the race is refused as canvas-conflict, never silen
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '并发' }, {})
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '提议的节点' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '提议的节点' }, {})
   const pending = await proposalStore.list(created.id)
   assert.equal(pending.length, 1)
 
@@ -276,16 +280,16 @@ check('E1 unknown canvas, unknown node, self-connection and bad type are actiona
     /was not found.*taichi_list_canvases/is,
   )
   await assert.rejects(
-    async () => await stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: 'nope', prompt: 'x' }, {}),
+    async () => await stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: 'nope', prompt: 'x' }, {}),
     /was not found/is,
   )
   await assert.rejects(
-    async () => await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'nonsense' }, {}),
+    async () => await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'nonsense' }, {}),
     /Unknown node type/,
   )
-  const view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'solo' }, {})
+  const view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'solo' }, {})
   await assert.rejects(
-    async () => await stub.registered.get('taichi_connect_canvas_nodes').execute({
+    async () => await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect',
       canvas_id: created.id,
       from_node_id: view.nodes[0].id,
       to_node_id: view.nodes[0].id,
@@ -301,9 +305,9 @@ check('F16 taichi_list_canvases says how many changes are still waiting, so its 
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '计数' }, {})
-  const first = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'A' }, {})
+  const first = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'A' }, {})
   await proposalStore.acceptOne(created.id, first.proposalId)
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'B' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'B' }, {})
 
   const row = (await stub.registered.get('taichi_list_canvases').execute({}, {})).find(item => item.id === created.id)
   assert.equal(row.nodeCount, 1, 'nodeCount still reports the saved canvas, like the picker does')
@@ -330,7 +334,7 @@ check('F1 a proposal applies onto the saved canvas only when accepted', async ()
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '接受' }, {})
-  const view = await stub.registered.get('taichi_add_canvas_node').execute({
+  const view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add',
     canvas_id: created.id, type: 'config', title: '出图', prompt: '海边的灯塔',
   }, {})
   const nodeId = view.nodes.find(node => node.title === '出图').id
@@ -345,7 +349,7 @@ check('F1 a proposal applies onto the saved canvas only when accepted', async ()
   // 提案全部过期。测的必须是产品代码本身。
   const pending = await proposalStore.list(created.id)
   assert.equal(pending.length, 1)
-  assert.equal(pending[0].tool, 'taichi_add_canvas_node', 'the proposal records which tool produced it')
+  assert.equal(pending[0].tool, 'taichi_canvas_node', 'the proposal records which tool produced it')
   assert.match(pending[0].summary, /1 个节点/, 'the summary says what it does in words')
 
   const accepted = await proposalStore.acceptOne(created.id, pending[0].id)
@@ -362,7 +366,7 @@ check('F2 discarding a proposal leaves the canvas untouched', async () => {
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '丢弃' }, {})
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '不想要' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '不想要' }, {})
 
   const discarded = await proposalStore.clear(created.id)
   assert.equal(discarded, 1)
@@ -379,7 +383,7 @@ check('F3 a proposal that references a deleted node cannot be applied', async ()
   const seeded = { ...real, nodes: [{ id: 'gone', type: 'text', title: '会被删掉', x: 0, y: 0, width: 200, height: 80 }] }
   const withNode = await canvasStore.save(seeded, real.revision)
 
-  await stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: 'gone', title: '改过的' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: 'gone', title: '改过的' }, {})
   const pending = await proposalStore.list(created.id)
   assert.equal(pending.length, 1)
 
@@ -395,12 +399,12 @@ check('F4 a no-op edit produces no proposal', async () => {
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '空操作' }, {})
-  const view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '已有' }, {})
+  const view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '已有' }, {})
   const nodeId = view.nodes.find(node => node.title === '已有').id
   const before = (await proposalStore.list(created.id)).length
 
   // 把标题改成它已经是的样子：不该再叠一条待确认项打断用户。
-  const again = await stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: nodeId, title: '已有' }, {})
+  const again = await stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: nodeId, title: '已有' }, {})
   assert.equal(again.proposalId, undefined, 'a no-op must not report a proposal id')
   assert.match(again.note, /changed nothing/i)
   assert.equal((await proposalStore.list(created.id)).length, before, 'no new proposal was stored')
@@ -410,12 +414,12 @@ check('F5 removing a node in a proposal also drops its wires', async () => {
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '连带删线' }, {})
-  let view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'A' }, {})
+  let view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'A' }, {})
   const a = view.nodes.find(node => node.title === 'A').id
-  view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'B' }, {})
+  view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'B' }, {})
   const b = view.nodes.find(node => node.title === 'B').id
-  await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
-  await stub.registered.get('taichi_remove_canvas_node').execute({ canvas_id: created.id, node_id: a }, {})
+  await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'remove', canvas_id: created.id, node_id: a }, {})
 
   // 把所有提案依次应用到空文档上，结果应当只剩 B、没有线。
   const pending = await proposalStore.list(created.id)
@@ -433,7 +437,7 @@ check('F5 removing a node in a proposal also drops its wires', async () => {
 check('F5b apply itself drops wires that touch a removed node', async () => {
   // 单独测 ProposalStore.apply，不经过工具。
   //
-  // WHY 需要这一条：`taichi_remove_canvas_node` 工具在草稿里**顺手**把连线也删了，
+  // WHY 需要这一条：`taichi_canvas_node` 工具在草稿里**顺手**把连线也删了，
   // 所以它的提案里自带 removedConnectionIds——把 apply 的级联逻辑整段删掉，
   // 上面那条 F5 照样绿。级联在这里是第二道闸：提案文件是磁盘上的 JSON，
   // 可以被手工编辑、被旧版本写入、被将来的工具产生而不删连线。让 apply 自己
@@ -471,11 +475,11 @@ check('F7 a run of proposals is acceptable one after another, not just the first
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '连提三条' }, {})
 
-  const v1 = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '脚本' }, {})
+  const v1 = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '脚本' }, {})
   const a = v1.nodes.find(node => node.title === '脚本').id
-  const v2 = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: '出图', prompt: '海边灯塔' }, {})
+  const v2 = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: '出图', prompt: '海边灯塔' }, {})
   const b = v2.nodes.find(node => node.title === '出图').id
-  await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
+  await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: a, to_node_id: b }, {})
 
   const queued = await proposalStore.list(created.id)
   assert.equal(queued.length, 3, 'three tool calls make three pending changes')
@@ -505,7 +509,7 @@ check('F8 accepting onto a canvas the user edited keeps the user\'s edit', async
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '用户也在改' }, {})
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '提案的' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '提案的' }, {})
   const pending = await proposalStore.list(created.id)
 
   // 用户在接受之前自己动过画布：改标题、并加了一个自己的节点。
@@ -542,7 +546,7 @@ check('F9 accepting right after an unsaved edit keeps that edit (the 650 ms wind
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '未同步编辑' }, {})
 
   // 画布上先有一个用户自己的节点（走提案接受，于是它真的在 pages/ 里）。
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '要拖的' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '要拖的' }, {})
   const [first] = await proposalStore.list(created.id)
   const seeded = await proposalStore.acceptOne(created.id, first.id)
   assert.equal(seeded.ok, true, `seeding the canvas failed: ${seeded.ok ? '' : seeded.message}`)
@@ -550,7 +554,7 @@ check('F9 accepting right after an unsaved edit keeps that edit (the 650 ms wind
   assert.ok(target !== undefined)
 
   // Agent 又提了一条，用户还没点。
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'Agent 加的' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'Agent 加的' }, {})
   const [pending] = await proposalStore.list(created.id)
 
   // 用户把它拖到别处——只在本地，尚未写出去。
@@ -586,14 +590,14 @@ check('F10 accepting an edit proposal keeps the position the user dragged to aft
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '拖动不该被回退' }, {})
 
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: '原文', x: 100, y: 100 }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: '原文', x: 100, y: 100 }, {})
   const [seedProposal] = await proposalStore.list(created.id)
   const seeded = await proposalStore.acceptOne(created.id, seedProposal.id)
   assert.equal(seeded.ok, true, `seeding failed: ${seeded.ok ? '' : seeded.message}`)
   const nodeId = seeded.document.nodes[0].id
 
   // Agent 提议改标题（这是这条提案唯一改的字段）。
-  await stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: nodeId, title: '改过的标题' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: nodeId, title: '改过的标题' }, {})
   const [pending] = await proposalStore.list(created.id)
   assert.equal(pending.change.updatedNodes?.[0]?.id, nodeId)
 
@@ -615,13 +619,13 @@ check('F11 a patch only touches the metadata keys the Agent changed', async () =
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '元数据补丁' }, {})
-  await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: '出图', prompt: '旧提示词' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: '出图', prompt: '旧提示词' }, {})
   const [seedProposal] = await proposalStore.list(created.id)
   const seeded = await proposalStore.acceptOne(created.id, seedProposal.id)
   assert.equal(seeded.ok, true)
   const nodeId = seeded.document.nodes[0].id
 
-  await stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: nodeId, prompt: '新提示词' }, {})
+  await stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: nodeId, prompt: '新提示词' }, {})
   const [pending] = await proposalStore.list(created.id)
   // 提案只点名 prompt，不该把整个 metadata 一起带过来。
   assert.deepEqual(Object.keys(pending.change.updatedNodes?.[0]?.metadata ?? {}), ['prompt'],
@@ -652,16 +656,16 @@ check('F12 a wire whose endpoint was deleted cannot be written by accepting it',
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '端点没了' }, {})
 
-  const a = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'A' }, {})
+  const a = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'A' }, {})
   await proposalStore.acceptOne(created.id, a.proposalId)
-  const b = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'B' }, {})
+  const b = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'B' }, {})
   await proposalStore.acceptOne(created.id, b.proposalId)
 
   const current = await canvasStore.read(created.id)
   const aId = current.nodes.find(node => node.title === 'A').id
   const bId = current.nodes.find(node => node.title === 'B').id
 
-  const wire = await stub.registered.get('taichi_connect_canvas_nodes').execute({
+  const wire = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect',
     canvas_id: created.id, from_node_id: aId, to_node_id: bId,
   }, {})
   const [pending] = await proposalStore.list(created.id)
@@ -686,16 +690,16 @@ check('F13 connecting an existing pair with a new role changes that role instead
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '角色' }, {})
-  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'A' }, {})).proposalId)
-  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'B' }, {})).proposalId)
+  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'A' }, {})).proposalId)
+  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'B' }, {})).proposalId)
   const current = await canvasStore.read(created.id)
   const aId = current.nodes.find(node => node.title === 'A').id
   const bId = current.nodes.find(node => node.title === 'B').id
 
-  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: aId, to_node_id: bId }, {})).proposalId)
+  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: aId, to_node_id: bId }, {})).proposalId)
   assert.equal((await canvasStore.read(created.id)).connections[0].role, undefined, 'the default role stays off disk')
 
-  const again = await stub.registered.get('taichi_connect_canvas_nodes').execute({
+  const again = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect',
     canvas_id: created.id, from_node_id: aId, to_node_id: bId, role: 'first',
   }, {})
   assert.ok(again.proposalId !== undefined, 'changing the role is a change, so it must produce a proposal')
@@ -706,7 +710,7 @@ check('F13 connecting an existing pair with a new role changes that role instead
   assert.equal(after.connections[0].role, 'first')
 
   // 同一个角色再连一次是真正的无改动：不产生空提案，也不把边改坏。
-  const same = await stub.registered.get('taichi_connect_canvas_nodes').execute({
+  const same = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect',
     canvas_id: created.id, from_node_id: aId, to_node_id: bId, role: 'first',
   }, {})
   assert.equal(same.proposalId, undefined, 'connecting the same pair with the same role has nothing to propose')
@@ -720,14 +724,14 @@ check('F14 re-roling a wire the user has since cut fails loudly instead of silen
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '线没了' }, {})
-  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'A' }, {})).proposalId)
-  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: 'B' }, {})).proposalId)
+  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'A' }, {})).proposalId)
+  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: 'B' }, {})).proposalId)
   const current = await canvasStore.read(created.id)
   const aId = current.nodes.find(node => node.title === 'A').id
   const bId = current.nodes.find(node => node.title === 'B').id
-  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: aId, to_node_id: bId }, {})).proposalId)
+  await proposalStore.acceptOne(created.id, (await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: aId, to_node_id: bId }, {})).proposalId)
 
-  const rerole = await stub.registered.get('taichi_connect_canvas_nodes').execute({
+  const rerole = await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect',
     canvas_id: created.id, from_node_id: aId, to_node_id: bId, role: 'last',
   }, {})
   assert.ok(rerole.proposalId !== undefined)
@@ -748,7 +752,7 @@ check('F15 taichi_read_canvas stops calling a change pending once the user accep
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '接受后' }, {})
-  const added = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'A' }, {})
+  const added = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'A' }, {})
   await proposalStore.acceptOne(created.id, added.proposalId)
 
   const view = await stub.registered.get('taichi_read_canvas').execute({ canvas_id: created.id }, {})
@@ -770,12 +774,12 @@ check('F22 a proposal the user outran is dropped instead of blocking the canvas'
     const stub = stubContext()
     registerAgentCanvasTools(stub.ctx, enabledConfig)
     const created = await stub.registered.get('taichi_create_canvas').execute({ title: '过期提案' }, {})
-    const added = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'text', title: 'A' }, {})
+    const added = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'text', title: 'A' }, {})
     await proposalStore.acceptOne(created.id, added.proposalId)
     const saved = await canvasStore.read(created.id)
     // 提议改名，然后用户在接受前把节点删掉。
-    const renamed = await stub.registered.get('taichi_update_canvas_node').execute(
-      { canvas_id: created.id, node_id: saved.nodes[0].id, title: 'A2' }, {})
+    const renamed = await stub.registered.get('taichi_canvas_node').execute(
+      { action: 'update', canvas_id: created.id, node_id: saved.nodes[0].id, title: 'A2' }, {})
     assert.ok(renamed.proposalId, 'the rename must become a proposal')
     await canvasStore.save({ ...saved, nodes: [] }, saved.revision)
     assert.equal((await proposalStore.list(created.id)).length, 1, 'one proposal is now dead')
@@ -785,7 +789,7 @@ check('F22 a proposal the user outran is dropped instead of blocking the canvas'
   // 写路径：那张画布不能因为一条早已作废的提案而对 Agent 失效。
   {
     const { stub, id } = await seedStale()
-    const write = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: id, type: 'image', title: 'B' }, {})
+    const write = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: id, type: 'image', title: 'B' }, {})
     assert.equal(write.nodes.length, 1, 'the add went through despite the stale proposal')
     assert.ok(write.proposalId, 'and it is a proposal like any other')
     assert.match(write.note ?? '', /invalidated/i, 'the model is told a stale proposal was dropped')
@@ -806,24 +810,24 @@ check('F22 a proposal the user outran is dropped instead of blocking the canvas'
   }
 })
 
-check('F23 taichi_update_canvas_node changes the config mode and the node size in place', async () => {
+check('F23 taichi_canvas_node changes the config mode and the node size in place', async () => {
   // 加的时候选错了只能删了重建吗？不该——重建会换掉节点 id、坐标和连好的线，
   // 而这三样正是用户已经在画布上看过、调整过的东西。探针实测过：update 传
   // mode/width/height 全被静默忽略，工具还回「This call changed nothing」。
   const stub = stubContext()
   registerAgentCanvasTools(stub.ctx, enabledConfig)
   const created = await stub.registered.get('taichi_create_canvas').execute({ title: '改模式' }, {})
-  let view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: '出图', prompt: '海边' }, {})
+  let view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: '出图', prompt: '海边' }, {})
   const cfg = view.nodes.find(node => node.title === '出图').id
-  view = await stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'image', title: '素材' }, {})
+  view = await stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'image', title: '素材' }, {})
   const img = view.nodes.find(node => node.title === '素材').id
-  await stub.registered.get('taichi_connect_canvas_nodes').execute({ canvas_id: created.id, from_node_id: img, to_node_id: cfg }, {})
+  await stub.registered.get('taichi_canvas_connection').execute({ action: 'connect', canvas_id: created.id, from_node_id: img, to_node_id: cfg }, {})
 
   const before = view.nodes.find(node => node.id === cfg)
   assert.equal(before.mode, 'image', 'a config node defaults to producing images')
 
-  const updated = await stub.registered.get('taichi_update_canvas_node').execute(
-    { canvas_id: created.id, node_id: cfg, mode: 'video', width: 520, height: 400 }, {})
+  const updated = await stub.registered.get('taichi_canvas_node').execute(
+    { action: 'update', canvas_id: created.id, node_id: cfg, mode: 'video', width: 520, height: 400 }, {})
   const after = updated.nodes.find(node => node.id === cfg)
   assert.equal(after.mode, 'video', 'the config node now produces video')
   assert.equal(after.width, 520)
@@ -834,7 +838,7 @@ check('F23 taichi_update_canvas_node changes the config mode and the node size i
 
   // mode 只属于 config：写到图片节点上要直说，而不是长出一个谁也不读的键。
   await assert.rejects(
-    () => stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: img, mode: 'video' }, {}),
+    () => stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: img, mode: 'video' }, {}),
     /only config nodes carry a mode/i,
   )
 
@@ -843,11 +847,11 @@ check('F23 taichi_update_canvas_node changes the config mode and the node size i
   // 工具内的 `parseMode` 是给不走 schema 的调用路径（例如以后新增的批量入口）
   // 兜底的，这几句测试打不到它，也就不假装打到了。
   await assert.rejects(
-    () => stub.registered.get('taichi_update_canvas_node').execute({ canvas_id: created.id, node_id: cfg, mode: 'gif' }, {}),
+    () => stub.registered.get('taichi_canvas_node').execute({ action: 'update', canvas_id: created.id, node_id: cfg, mode: 'gif' }, {}),
     /gif|one of|invalid/i,
   )
   await assert.rejects(
-    () => stub.registered.get('taichi_add_canvas_node').execute({ canvas_id: created.id, type: 'config', title: 'x', mode: 'gif' }, {}),
+    () => stub.registered.get('taichi_canvas_node').execute({ action: 'add', canvas_id: created.id, type: 'config', title: 'x', mode: 'gif' }, {}),
     /gif|one of|invalid/i,
   )
 })

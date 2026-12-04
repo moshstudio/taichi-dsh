@@ -276,6 +276,23 @@ export function withoutHostProjection(
     || (record.id !== `host-${operationId}` && record.hostOperationId !== operationId))
 }
 
+/**
+ * Ask the Desktop workbench overlay to show the shared Harness restart notice.
+ *
+ * Desktop sets `allowRestart: false`, so the market's own banner has no restart
+ * button; enable/disable that needs a boot must publish through the same event
+ * account and the market-installer package already use.
+ */
+export function requestDesktopMarketRestart(): void {
+  try {
+    window.dispatchEvent(new window.CustomEvent('dsh-desktop-restart-required', {
+      detail: { source: 'market', restartRequired: true },
+    }))
+  } catch {
+    // The durable switch already landed; a missing notice must not undo it.
+  }
+}
+
 export function readRecentFlag(key: string): boolean {
   try { return localStorage.getItem(key) === '1' } catch { return false }
 }

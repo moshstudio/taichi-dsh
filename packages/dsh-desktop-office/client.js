@@ -16,6 +16,9 @@ window.__ModuleLoader__.load({
       select: "选用案例",
       loading: "正在加载…",
       retry: "重新加载",
+      collapse: "收起 Word、Excel 和 PPT",
+      expand: "展开并启用 Office",
+      office: "Office",
       remove: "取消选择案例",
       selected: "已选案例",
       page: "第 {page} 页，共 {total} 页",
@@ -36,6 +39,9 @@ window.__ModuleLoader__.load({
       select: "Select example",
       loading: "Loading…",
       retry: "Retry",
+      collapse: "Collapse Word, Excel, and PPT",
+      expand: "Expand and enable Office",
+      office: "Office",
       remove: "Remove example",
       selected: "Selected example",
       page: "Page {page} of {total}",
@@ -50,6 +56,7 @@ window.__ModuleLoader__.load({
       templates: [],
       mode: null,
       selectedTemplateId: null,
+      officeCluster: null,
       loaded: false,
       loading: false,
       busy: false,
@@ -111,14 +118,18 @@ window.__ModuleLoader__.load({
       }
       async load(id, force = false) {
         const key = keyOf(id);
+        const inflight = this.requests.get(key);
+        if (inflight?.done) return inflight.done;
         if (
-          this.requests.has(key) ||
           this.snapshot(id).busy ||
           (!force && this.snapshot(id).loaded && !this.snapshot(id).error)
         )
           return;
         const revision = this.bump(id),
           controller = new AbortController();
+        let settle;
+        const done = new Promise((resolve) => { settle = resolve });
+        controller.done = done;
         this.requests.set(key, controller);
         this.update(id, { loading: true, error: "" });
         try {
@@ -182,29 +193,40 @@ window.__ModuleLoader__.load({
             this.update(id, { loading: false, error: error.message });
         } finally {
           if (this.requests.get(key) === controller) this.requests.delete(key);
+          settle?.();
         }
+        return done;
       }
       async mutate(id, endpoint, payload) {
         if (this.snapshot(id).busy || this.snapshot(id).loading) return false;
         const revision = this.bump(id),
           key = keyOf(id);
         if (!id) {
-          this.update(
-            id,
-            endpoint === "mode"
-              ? {
-                  mode: payload.mode,
-                  selectedTemplateId: null,
-                  engaged: true,
-                  error: "",
-                }
-              : {
-                  selectedTemplateId:
-                    endpoint === "select" ? payload.templateId : null,
-                  engaged: true,
-                  error: "",
-                },
-          );
+          if (endpoint === "cluster") {
+            const folded = payload.phase === "folded";
+            this.update(id, {
+              officeCluster: folded ? "folded" : "expanded",
+              mode: folded ? null : this.snapshot(id).mode,
+              selectedTemplateId: folded ? null : this.snapshot(id).selectedTemplateId,
+              engaged: !folded && !!this.snapshot(id).mode,
+              error: "",
+            });
+          } else if (endpoint === "mode") {
+            this.update(id, {
+              mode: payload.mode,
+              selectedTemplateId: null,
+              officeCluster: "expanded",
+              engaged: true,
+              error: "",
+            });
+          } else {
+            this.update(id, {
+              selectedTemplateId:
+                endpoint === "select" ? payload.templateId : null,
+              engaged: true,
+              error: "",
+            });
+          }
           announce(id, this.snapshot(id).mode);
           return true;
         }
@@ -251,6 +273,183 @@ window.__ModuleLoader__.load({
         this.requests.clear();
         this.listeners.clear();
       }
+    }
+    // Declared Desktop Office cluster seam. PPT (and other desktop plugins) may
+    // subscribe; when this API is absent the phase is "expanded". Do not read
+    // undocumented window globals for fold state.
+    const CLUSTER_API = "__dshDesktopOfficeCluster";
+    const CLUSTER_EVENT = "dsh-desktop-office-cluster";
+    const CLUSTER_PREF = "dsh-desktop-office-cluster";
+    const CLUSTER_PREF_LEGACY = "dsh-office-cluster";
+    const CLUSTER_PHASES = new Set(["expanded", "folding", "folded", "expanding"]);
+    const clusterListeners = new Set();
+    const clusterPhases = new Map();
+    const foldGates = new Map();
+    const clusterTimers = new Map();
+    let clusterPreference = "expanded";
+    const clusterSessionKey = (sessionId) =>
+      typeof sessionId === "string" && sessionId.trim().length > 0 ? sessionId.trim() : "";
+    const officeClusterPhase = (sessionId) => {
+      const key = clusterSessionKey(sessionId);
+      const phase = clusterPhases.get(key);
+      // Prefer an explicit per-session phase. Never apply the "last toggle"
+      // preference to an unrelated older session.
+      return CLUSTER_PHASES.has(phase) ? phase : "expanded";
+    };
+    const prefersReducedMotion = () =>
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function notifyCluster(sessionKey, phase) {
+      window.dispatchEvent(
+        new CustomEvent(CLUSTER_EVENT, { detail: { phase, sessionKey, version: 1 } }),
+      );
+      for (const listener of clusterListeners) listener();
+    }
+    function setClusterPhase(sessionId, phase) {
+      if (!CLUSTER_PHASES.has(phase)) return;
+      const key = clusterSessionKey(sessionId);
+      clusterPhases.set(key, phase);
+      if (phase === "folded" || phase === "expanded") {
+        clusterPreference = phase;
+        try {
+          localStorage.setItem(CLUSTER_PREF, phase);
+        } catch { /* preference is optional */ }
+      }
+      notifyCluster(key, phase);
+    }
+    function clearClusterTimer(sessionId) {
+      const key = clusterSessionKey(sessionId);
+      const timer = clusterTimers.get(key);
+      if (timer) window.clearTimeout(timer);
+      clusterTimers.delete(key);
+    }
+    async function foldOfficeCluster(store, sessionId) {
+      if (officeClusterPhase(sessionId) !== "expanded") return false;
+      const snap = store.snapshot(sessionId);
+      if (snap.busy || snap.loading) return false;
+      const cleared = await store.mutate(sessionId, "cluster", { phase: "folded" });
+      if (!cleared) return false;
+      const key = clusterSessionKey(sessionId);
+      for (const gate of foldGates.get(key) ?? []) {
+        if (!(await gate())) {
+          await store.mutate(sessionId, "cluster", { phase: "expanded" });
+          return false;
+        }
+      }
+      setClusterPhase(sessionId, "folding");
+      clearClusterTimer(sessionId);
+      clusterTimers.set(
+        key,
+        window.setTimeout(
+          () => setClusterPhase(sessionId, "folded"),
+          prefersReducedMotion() ? 0 : 460,
+        ),
+      );
+      return true;
+    }
+    async function expandOfficeCluster(store, sessionId) {
+      if (officeClusterPhase(sessionId) !== "folded") return false;
+      const snap = store.snapshot(sessionId);
+      if (snap.busy || snap.loading) return false;
+      const opened = await store.mutate(sessionId, "cluster", { phase: "expanded" });
+      if (!opened) return false;
+      setClusterPhase(sessionId, "expanding");
+      clearClusterTimer(sessionId);
+      const key = clusterSessionKey(sessionId);
+      clusterTimers.set(
+        key,
+        window.setTimeout(
+          () => setClusterPhase(sessionId, "expanded"),
+          prefersReducedMotion() ? 0 : 460,
+        ),
+      );
+      return true;
+    }
+    function readClusterPreference() {
+      try {
+        const saved =
+          localStorage.getItem(CLUSTER_PREF) ??
+          localStorage.getItem(CLUSTER_PREF_LEGACY);
+        if (saved === "folded" || saved === "expanded") return saved;
+      } catch { /* keep the in-memory preference */ }
+      return clusterPreference === "folded" ? "folded" : "expanded";
+    }
+    async function syncClusterFromHost(store, sessionId, blank) {
+      await store.load(sessionId);
+      const snap = store.snapshot(sessionId);
+      if (snap.officeCluster === "folded" || snap.officeCluster === "expanded") {
+        setClusterPhase(sessionId, snap.officeCluster);
+        return;
+      }
+      // hero.options is session-scoped and does not receive a `session` prop;
+      // blank comes from useSession(). New blank conversations inherit the last
+      // fold preference once. Sessions with messages keep expanded until the
+      // user folds them again.
+      if (blank === true && readClusterPreference() === "folded") {
+        const ok = await store.mutate(sessionId, "cluster", { phase: "folded" });
+        setClusterPhase(sessionId, ok ? "folded" : "expanded");
+        return;
+      }
+      setClusterPhase(sessionId, "expanded");
+    }
+    function installClusterApi() {
+      window[CLUSTER_API] = {
+        version: 1,
+        event: CLUSTER_EVENT,
+        sessionKey: clusterSessionKey,
+        getPhase(sessionId) {
+          return officeClusterPhase(sessionId);
+        },
+        subscribe(listener) {
+          clusterListeners.add(listener);
+          return () => clusterListeners.delete(listener);
+        },
+        expand(sessionId) {
+          const phase = officeClusterPhase(sessionId);
+          if (phase === "expanded" || phase === "expanding") return true;
+          clearClusterTimer(sessionId);
+          setClusterPhase(sessionId, "expanding");
+          const key = clusterSessionKey(sessionId);
+          clusterTimers.set(
+            key,
+            window.setTimeout(
+              () => setClusterPhase(sessionId, "expanded"),
+              prefersReducedMotion() ? 0 : 460,
+            ),
+          );
+          return true;
+        },
+        registerFoldGate(sessionId, gate) {
+          const key = clusterSessionKey(sessionId);
+          const gates = foldGates.get(key) ?? new Set();
+          gates.add(gate);
+          foldGates.set(key, gates);
+          return () => {
+            gates.delete(gate);
+            if (gates.size === 0) foldGates.delete(key);
+          };
+        },
+      };
+      window.dispatchEvent(new CustomEvent(`${CLUSTER_EVENT}-ready`, { detail: { version: 1 } }));
+    }
+    function uninstallClusterApi() {
+      for (const timer of clusterTimers.values()) window.clearTimeout(timer);
+      clusterTimers.clear();
+      for (const key of [...clusterPhases.keys()]) clusterPhases.set(key, "expanded");
+      clusterPreference = "expanded";
+      notifyCluster("", "expanded");
+      foldGates.clear();
+      clusterPhases.clear();
+      delete window[CLUSTER_API];
+    }
+    function useOfficeCluster(sessionId) {
+      return React.useSyncExternalStore(
+        (listener) => {
+          clusterListeners.add(listener);
+          return () => clusterListeners.delete(listener);
+        },
+        () => officeClusterPhase(sessionId),
+        () => "expanded",
+      );
     }
     function useOffice(store, sessionId) {
       const state = React.useSyncExternalStore(
@@ -913,12 +1112,22 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ModeActions({ store, sessionId, t }) {
+    function ModeActions({ store, sessionId, session, useSession, t }) {
       const state = useOffice(store, sessionId);
+      const phase = useOfficeCluster(sessionId);
+      const blank = typeof useSession === "function"
+        ? useSession((current) => current?.blank === true)
+        : session?.blank === true;
+      const toggleRef = React.useRef(null);
+      const collapsed = phase === "folded" || phase === "folding";
+      const busy = phase === "folding" || phase === "expanding";
+      React.useEffect(() => {
+        void syncClusterFromHost(store, sessionId, blank);
+      }, [store, sessionId, blank]);
       return h(
         React.Fragment,
         null,
-        ["word", "excel"].map((mode) =>
+        ["word", "excel"].map((mode, index) =>
           h(
             "button",
             {
@@ -926,9 +1135,14 @@ window.__ModuleLoader__.load({
               type: "button",
               className: "dso-mode-action",
               "data-office-mode": mode,
+              "data-office-cluster-phase": phase,
+              "data-office-fold-index": String(index + 1),
+              style: { "--dso-fold-index": index + 1 },
               "aria-pressed": state.mode === mode,
               "aria-expanded": state.mode === mode,
-              disabled: state.loading || state.busy,
+              "aria-hidden": phase === "folded" || undefined,
+              tabIndex: phase === "folded" ? -1 : undefined,
+              disabled: state.loading || state.busy || phase !== "expanded",
               onClick: () =>
                 store.mutate(sessionId, "mode", {
                   mode: state.mode === mode ? null : mode,
@@ -955,6 +1169,80 @@ window.__ModuleLoader__.load({
               }),
             ),
             mode === "word" ? "Word" : "Excel",
+          ),
+        ),
+        h(
+          "span",
+          { className: "dso-cluster-tip" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "dso-mode-action dso-cluster-toggle",
+              "data-office-cluster": collapsed ? "expand" : "collapse",
+              "data-office-cluster-phase": phase,
+              "aria-expanded": !collapsed,
+              "aria-busy": busy || undefined,
+              "aria-label": collapsed ? t("expand") : t("collapse"),
+              "aria-describedby": `dso-cluster-tooltip-${keyOf(sessionId)}`,
+              ref: toggleRef,
+              disabled: busy || state.loading || state.busy,
+              onClick: () =>
+                collapsed
+                  ? expandOfficeCluster(store, sessionId)
+                  : foldOfficeCluster(store, sessionId),
+            },
+            h(
+              "svg",
+              {
+                className: "dso-cluster-strut",
+                width: 18,
+                height: 18,
+                viewBox: "0 0 24 24",
+                "aria-hidden": true,
+              },
+            ),
+            h(
+              "span",
+              {
+                className: "dso-cluster-label dso-cluster-chevron",
+                "data-active": collapsed ? "false" : "true",
+                "aria-hidden": true,
+              },
+              ">",
+            ),
+            h(
+              "span",
+              {
+                className: "dso-cluster-label dso-cluster-icons",
+                "data-active": collapsed ? "true" : "false",
+                "aria-hidden": true,
+              },
+              [
+                ["ppt", "P"],
+                ["word", "W"],
+                ["excel", "X"],
+              ].map(([kind, mark]) =>
+                h(
+                  "span",
+                  {
+                    key: kind,
+                    className: "dso-cluster-mini",
+                    "data-kind": kind,
+                  },
+                  mark,
+                ),
+              ),
+            ),
+          ),
+          h(
+            "span",
+            {
+              id: `dso-cluster-tooltip-${keyOf(sessionId)}`,
+              className: "dso-cluster-tooltip",
+              role: "tooltip",
+            },
+            collapsed ? t("expand") : t("collapse"),
           ),
         ),
         state.error
@@ -1191,7 +1479,25 @@ window.__ModuleLoader__.load({
     const css = `
 .dso-opening-row{display:flex;align-items:center;gap:6px;min-width:0}.dso-opening-row:not(:first-child){margin-top:8px;padding-top:8px;border-top:.5px solid var(--dsw-alias-border-l2)}.dso-opening-file{flex:none;color:var(--dsw-alias-state-business-primary)}.dso-opening-row[data-mode=excel] .dso-opening-file{color:var(--dsw-alias-state-success-primary)}.dso-opening-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:transparent;padding:0;color:var(--dsw-alias-state-business-primary);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer}.dso-opening-title:hover{text-decoration:underline}.dso-opening-title:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .dso-preview-actions{display:flex;gap:12px;align-items:center}
-.dso-mode-action{display:inline-flex;align-items:center;gap:6px;line-height:16px;font:inherit;font-size:12px;border-radius:999px;padding:7px 13px;background:transparent;border:1px solid var(--dsw-alias-border-l2-darkmode-thin);color:var(--dsw-alias-label-secondary);cursor:pointer}.dso-mode-action[aria-pressed=true]{color:var(--dsw-alias-label-primary-foreground)!important;border-color:var(--dsw-alias-label-primary);background:var(--dsw-alias-label-primary)!important}
+.dso-mode-action,button[data-desktop-ppt]{box-sizing:border-box;height:34px;min-height:34px}.dso-mode-action{display:inline-flex;align-items:center;gap:6px;line-height:16px;font:inherit;font-size:12px;border-radius:999px;padding:7px 13px;background:transparent;border:1px solid var(--dsw-alias-border-l2-darkmode-thin);color:var(--dsw-alias-label-secondary);cursor:pointer}.dso-mode-action[aria-pressed=true]{color:var(--dsw-alias-label-primary-foreground)!important;border-color:var(--dsw-alias-label-primary);background:var(--dsw-alias-label-primary)!important}.dso-mode-action:hover:enabled{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dso-cluster-tip{position:relative;display:inline-flex;flex:none;align-items:center}
+.dso-cluster-tooltip{display:none;position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:5;padding:5px 8px;border-radius:5px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-label-primary-foreground);font-size:12px;line-height:18px;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}
+.dso-cluster-tip:hover .dso-cluster-tooltip,.dso-cluster-tip:focus-within .dso-cluster-tooltip{display:block}
+.dso-cluster-toggle{position:relative;justify-content:center;align-items:center;gap:0;min-width:34px;width:34px;padding-block:7px;padding-inline:0;overflow:hidden;flex:none;border-radius:999px;transition:color 180ms ease,background-color 180ms ease,border-color 180ms ease}
+.dso-cluster-strut{flex:none;width:18px;height:18px;visibility:hidden}
+.dso-cluster-label{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;line-height:16px;font-size:12px;transition:opacity 160ms ease}
+.dso-cluster-chevron{position:absolute;inset:0;font-weight:600;letter-spacing:.02em}
+.dso-cluster-icons{position:absolute;inset:0;gap:0;pointer-events:none}
+.dso-cluster-mini{box-sizing:border-box;display:grid;place-items:center;width:11px;height:11px;margin-left:-3px;border:1px solid var(--dsw-alias-bg-base);border-radius:2.5px;color:var(--dsw-alias-label-primary-foreground);font:700 7px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:0;box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}.dso-cluster-mini:first-child{margin-left:0}.dso-cluster-mini[data-kind=ppt]{background:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary));z-index:1}.dso-cluster-mini[data-kind=word]{background:var(--dsw-alias-state-business-primary);z-index:2}.dso-cluster-mini[data-kind=excel]{background:var(--dsw-alias-state-success-primary);z-index:3}
+.dso-cluster-label[data-active=false]{opacity:0;pointer-events:none}
+.dso-cluster-label[data-active=true]{opacity:1}
+button[data-office-fold-index][data-office-cluster-phase=folding],button[data-office-fold-index][data-office-cluster-phase=expanding],button[data-office-fold-index][data-office-cluster-phase=folded]{overflow:hidden;transform-origin:right center;pointer-events:none;height:34px;min-height:34px}
+button[data-office-fold-index][data-office-cluster-phase=folding]{animation:dso-fold-ltr 240ms cubic-bezier(.4,0,.2,1) forwards;animation-delay:calc(var(--dso-fold-index, 0) * 90ms)}
+button[data-office-fold-index][data-office-cluster-phase=expanding]{animation:dso-unfold-rtl 240ms cubic-bezier(.2,.8,.2,1) both;animation-delay:calc((2 - var(--dso-fold-index, 0)) * 90ms)}
+button[data-office-fold-index][data-office-cluster-phase=folded]{max-width:0;width:0;min-width:0;opacity:0;padding-inline:0;border-color:transparent;margin-inline-end:-8px;transform:scaleX(.6)}
+@keyframes dso-fold-ltr{from{max-width:12rem;opacity:1;transform:scaleX(1);margin-inline-end:0}to{max-width:0;opacity:0;padding-inline:0;transform:scaleX(.6);border-color:transparent;margin-inline-end:-8px}}
+@keyframes dso-unfold-rtl{from{max-width:0;opacity:0;padding-inline:0;transform:scaleX(.6);border-color:transparent;margin-inline-end:-8px}to{max-width:12rem;opacity:1;transform:scaleX(1);border-color:var(--dsw-alias-border-l2-darkmode-thin);margin-inline-end:0}}
+@media(prefers-reduced-motion:reduce){button[data-office-fold-index][data-office-cluster-phase=folding],button[data-office-fold-index][data-office-cluster-phase=expanding],.dso-cluster-toggle,.dso-cluster-label{animation:none;transition:none}}
 .dso-dock-root{box-sizing:border-box;position:relative;width:100%;height:0;padding:0 var(--dsh-composer-side-clearance);overflow:visible}.dso-dock{box-sizing:border-box;position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;width:var(--dso-dock-width,var(--dsh-composer-card-max-width,100%));max-width:calc(100vw - 32px);height:var(--dso-dock-height,calc(100dvh - 178px));margin-top:8px;color:var(--dsw-alias-label-primary);font-size:12px}.dso-viewport{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 4px 12px;scrollbar-width:none}.dso-viewport::-webkit-scrollbar{display:none}.dso-sheets{display:flex;align-items:center;flex:none;overflow:auto;gap:4px;scrollbar-width:none}.dso-sheets::-webkit-scrollbar{display:none}.dso-sheets button{font:inherit;font-size:11px;line-height:16px;border:0;border-radius:999px;padding:5px 10px;flex:none;color:var(--dsw-alias-label-caption);background:transparent;cursor:pointer}.dso-sheets button:hover{color:var(--dsw-alias-label-primary)}.dso-sheets button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dso-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 14px}.dso-card{min-width:0;position:relative}.dso-card-select{font:inherit;display:flex;flex-direction:column;width:100%;padding:0;min-width:0;border:0;text-align:center;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}.dso-card-select:disabled{cursor:default;opacity:.65}.dso-cover{box-sizing:border-box;display:block;position:relative;width:100%;aspect-ratio:16/9;border:2px solid transparent;border-radius:9px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 5%,var(--dsw-alias-bg-layer-1))}.dso-cover[data-mode=excel]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 6%,var(--dsw-alias-bg-layer-1))}.dso-thumbnail{display:block;width:100%;border-radius:8px;overflow:hidden}.dso-thumbnail img{display:block;width:100%;height:auto}.dso-cover>.dso-thumbnail{position:absolute;left:13%;top:14%;width:74%;box-shadow:0 2px 10px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent);transform-origin:center top;transition:transform 180ms cubic-bezier(.23,1,.32,1)}.dso-cover[data-mode=excel]>.dso-thumbnail{left:8%;width:84%;height:100%}.dso-card[data-selected=true] .dso-cover{border-color:var(--dsw-alias-state-business-primary)}.dso-card-name{display:block;box-sizing:border-box;width:100%;padding-top:5px;text-align:center;font-size:12px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dso-card[data-selected=true] .dso-card-name{color:var(--dsw-alias-label-primary)}.dso-card-preview{position:absolute;left:10px;top:10px;z-index:1;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--dsw-alias-border-l2-darkmode-thin);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);cursor:pointer;opacity:0;transition:opacity 120ms ease}.dso-card:hover .dso-card-preview,.dso-card:focus-within .dso-card-preview{opacity:1}.dso-card-preview:disabled{cursor:default}.dso-card-select:active:not(:focus-visible) .dso-thumbnail{transform:scale(.98)}
 @media(hover:hover) and (pointer:fine){.dso-card:has(.dso-card-select:enabled):hover .dso-thumbnail{transform:translateY(-3px) scale(1.045)}}@media(hover:none){.dso-card-preview{opacity:1}}@media(prefers-reduced-motion:reduce){.dso-cover>.dso-thumbnail,.dso-card-preview{transition:none}.dso-card:has(.dso-card-select:enabled):hover .dso-thumbnail,.dso-card-select:active:not(:focus-visible) .dso-thumbnail{transform:none}}
@@ -1251,6 +1557,16 @@ window.__ModuleLoader__.load({
           store.dispose();
         };
       }, "Office mode synchronization");
+      ctx.effect(() => {
+        try {
+          const saved =
+            localStorage.getItem(CLUSTER_PREF) ??
+            localStorage.getItem(CLUSTER_PREF_LEGACY);
+          if (saved === "folded") clusterPreference = "folded";
+        } catch { /* keep the enabled row */ }
+        installClusterApi();
+        return () => uninstallClusterApi();
+      }, "Office cluster preference");
       ctx.on("connection/reset", () => store.reset());
       for (const [seat, component] of [
         ["conversation.hero.options", ModeActions],

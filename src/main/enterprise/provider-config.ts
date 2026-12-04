@@ -54,10 +54,14 @@ export function ensureTaichiProvider(text: string, spec: TaichiProviderSpec): { 
   if (row.get('disabled') === true) row.delete('disabled')
   const config = mapChild(document, row, 'config')
   const providers = mapChild(document, config, 'providers')
+  const reasoning = sharedReasoningDefault(spec.models)
   providers.set(ACCOUNT_PROVIDER_ID, {
     api: 'openai-completions',
     apiKeyEnv: ACCOUNT_ACCESS_ENV,
     baseURL: spec.baseURL,
+    // One provider-level default, the field pi-ai copies into defaultEffort.
+    // Omitted unless every model can accept it, so a mixed or older listing keeps the previous shape.
+    ...(reasoning ? { reasoning } : {}),
     models: spec.models.map(model => ({
       id: model.id,
       name: model.name,
@@ -72,6 +76,24 @@ export function ensureTaichiProvider(text: string, spec: TaichiProviderSpec): { 
   })
   const next = String(document)
   return { text: next.endsWith('\n') ? next : `${next}\n`, changed: next !== text }
+}
+
+/**
+ * pi-ai applies this value to a request that names no effort, and rejects the call
+ * when the model does not offer that level. A single disagreeing model must leave
+ * the field off, including listings from a gateway that does not send default_effort.
+ */
+function sharedReasoningDefault(models: readonly GatewayModelProfile[]): string | undefined {
+  if (models.length === 0) return undefined
+  let shared: string | undefined
+  for (const model of models) {
+    const efforts = model.reasoningEfforts
+    const level = model.defaultEffort
+    if (!efforts || !level || !Object.prototype.hasOwnProperty.call(efforts, level)) return undefined
+    if (shared === undefined) shared = level
+    else if (shared !== level) return undefined
+  }
+  return shared
 }
 
 function mapChild(document: Document, parent: YamlMap, key: string): YamlMap {

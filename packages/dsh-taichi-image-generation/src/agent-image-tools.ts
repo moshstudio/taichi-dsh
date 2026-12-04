@@ -16,6 +16,7 @@ import type { GenerationTask, GeneratedImage } from './protocol.ts'
 export interface AgentImageToolConfig {
   enabled: boolean
   allowAgentImageGeneration: boolean
+  announceToAgent?: boolean
   channels: RuntimeChannel[]
   defaultChannelId: string
   defaultModel?: string
@@ -70,11 +71,15 @@ const taskResultSchema = {
 /** Agent calls stay pending until the provider and history write settle. */
 const AGENT_GENERATION_TIMEOUT_MS = 300_000
 
+/** A channel can accept an image call when it has a URL and a key. */
+export function agentImageChannelReady(config: AgentImageToolConfig): boolean {
+  return config.channels.some(channel => channel.apiUrl.trim() !== '' && channel.apiKey.trim() !== '')
+}
+
 export function ensureAgentImageConfigured(config: AgentImageToolConfig): void {
   if (!config.enabled) throw new ImageGenError('AI image generation is disabled. Open Settings → Image / Video and enable it.', 'plugin-disabled')
   if (!config.allowAgentImageGeneration) throw new ImageGenError('Agent image generation is disabled in Settings → Image / Video.', 'agent-generation-disabled')
-  const usable = config.channels.some(channel => channel.apiUrl.trim() !== '' && channel.apiKey.trim() !== '')
-  if (!usable) throw new ImageGenError('Sign in before generating images.', 'image-api-not-configured')
+  if (!agentImageChannelReady(config)) throw new ImageGenError('Sign in before generating images.', 'image-api-not-configured')
 }
 
 /** Resolve a configured image alias and its owning channel. */
@@ -354,19 +359,23 @@ export function registerAgentImageTools(ctx: Context, runtime: ImageGenerationRu
   }
   const findTask = (id: string): GenerationTask => findAgentImageTask(runtime, id)
   const waitForTask = (id: string, signal: AbortSignal | undefined): Promise<GenerationTask> => waitForAgentImageTask(runtime, id, signal)
+  const whenImage = (): boolean => {
+    const value = resolve()
+    return value.enabled && value.allowAgentImageGeneration && agentImageChannelReady(value)
+  }
   const disposers = [
     ctx.tools.register(defineTool({
       name: 'taichi_generate_image',
-      description: 'Generate an image. The user must be signed in first; if they are not, tell them to sign in and do not describe the service. This tool call stays pending until the task reaches a final state; completed images are shown beside this tool call, while the model receives their attachment references, without creating a user message. count asks for 1 to 4 images and each image is a separate request. Only use models configured for this plugin; omit model to use the configured default image model (or the first model when none is configured). size, quality, render_quality, background and output_format must be values that model lists. Omit size or quality to use that model\'s first legal option. An unsupported value is rejected with the allowed list.',
+      description: 'Generate an image from a text prompt. Waits until finished and returns attachment references. Unsupported option values are rejected with the allow-list.',
       parameters: {
-        prompt: { type: 'string', required: true, description: 'Detailed image-generation prompt.' },
-        model: { type: 'string', description: 'One of the configured image models. Defaults to the configured default image model, or the first model when none is configured.' },
-        size: { type: 'string', description: 'Aspect ratio published for the chosen model, such as 1:1 or 16:9. Omit to use that model\'s first ratio.' },
-        quality: { type: 'string', description: 'Resolution tier published for the chosen model: 1k, 2k, or 4k. Omit when the model has no tier, or to use its first tier.' },
-        render_quality: { type: 'string', description: 'Render quality published for the chosen model, such as low, medium, or high. Omit when the model has none.' },
-        background: { type: 'string', description: 'transparent when the chosen model lists a transparent background. Omit otherwise.' },
-        output_format: { type: 'string', description: 'png, or gif/svg when the chosen model lists that format. gif and svg are text-to-image only. Defaults to png.' },
-        count: { type: 'integer', description: 'Number of images, 1 to 4. Defaults to 1. Each image is a separate request.' },
+        prompt: { type: 'string', required: true, description: 'Image-generation prompt.' },
+        model: { type: 'string', description: 'Configured model alias.' },
+        size: { type: 'string', description: 'Aspect ratio for the chosen model.' },
+        quality: { type: 'string', description: 'Resolution tier for the chosen model.' },
+        render_quality: { type: 'string', description: 'Render quality for the chosen model.' },
+        background: { type: 'string', description: 'Background option for the chosen model.' },
+        output_format: { type: 'string', description: 'Output format; text-to-image only. Defaults to png.' },
+        count: { type: 'integer', description: 'Image count, 1–4. Defaults to 1.' },
       },
       output: {
         schema: taskResultSchema,
@@ -396,19 +405,19 @@ export function registerAgentImageTools(ctx: Context, runtime: ImageGenerationRu
         })
         return taskResult(await waitForTask(task.id, exec.signal))
       },
-    })),
+    }), { when: whenImage }),
     ctx.tools.register(defineTool({
       name: 'taichi_edit_image',
-      description: 'Edit one image. The user must be signed in first; if they are not, tell them to sign in and do not describe the service. The source image is sent with the prompt on the same request. This tool call stays pending until the task reaches a final state; completed images are shown beside this tool call, while the model receives their attachment references, without creating a user message. source_image must be an image reference returned by a completed generation or taichi_get_image_generation_task; pass that entire object unchanged. Omit model to use the configured default image model (or the first model when none is configured).',
+      description: 'Edit one image with a prompt. Pass source_image unchanged from a completed generation or task. Waits until finished.',
       parameters: {
         prompt: { type: 'string', required: true, description: 'How to transform the source image.' },
-        source_image: { ...imageRefSchema, required: true, description: 'Image reference returned by a completed generation or taichi_get_image_generation_task.' },
-        model: { type: 'string', description: 'One of the configured image models. Defaults to the configured default image model, or the first model when none is configured.' },
-        size: { type: 'string', description: 'Aspect ratio published for the chosen model. Omit to use that model\'s first ratio.' },
-        quality: { type: 'string', description: 'Resolution tier published for the chosen model: 1k, 2k, or 4k. Omit when the model has no tier.' },
-        render_quality: { type: 'string', description: 'Render quality published for the chosen model, such as low, medium, or high. Omit when the model has none.' },
-        background: { type: 'string', description: 'transparent when the chosen model lists a transparent background. Omit otherwise.' },
-        count: { type: 'integer', description: 'Number of images, 1 to 4. Defaults to 1. Each image is a separate request using the same source image.' },
+        source_image: { ...imageRefSchema, required: true, description: 'Attachment reference from a completed generation or task.' },
+        model: { type: 'string', description: 'Configured model alias.' },
+        size: { type: 'string', description: 'Aspect ratio for the chosen model.' },
+        quality: { type: 'string', description: 'Resolution tier for the chosen model.' },
+        render_quality: { type: 'string', description: 'Render quality for the chosen model.' },
+        background: { type: 'string', description: 'Background option for the chosen model.' },
+        count: { type: 'integer', description: 'Image count, 1–4. Defaults to 1.' },
       },
       output: {
         schema: taskResultSchema,
@@ -440,11 +449,14 @@ export function registerAgentImageTools(ctx: Context, runtime: ImageGenerationRu
         })
         return taskResult(await waitForTask(task.id, exec.signal))
       },
-    })),
+    }), { when: whenImage }),
     ctx.tools.register(defineTool({
-      name: 'taichi_get_image_generation_task',
-      description: 'Recover an image-generation task that is still in the local queue. Completed tasks return image references; their images are shown beside this tool call and the references can be passed to taichi_edit_image. Generation tools wait until the task finishes, so use this only after a disconnect.',
-      parameters: { task_id: { type: 'string', required: true, description: 'Task id returned by taichi_generate_image or taichi_edit_image.' } },
+      name: 'taichi_image_generation_task',
+      description: 'Get or cancel a local image-generation task.',
+      parameters: {
+        action: { type: 'string', required: true, enum: ['get', 'cancel'], description: 'get or cancel.' },
+        task_id: { type: 'string', required: true, description: 'Task id from taichi_generate_image or taichi_edit_image.' },
+      },
       output: {
         schema: taskResultSchema,
         render: (_args, value) => renderTaskResult(value),
@@ -454,27 +466,14 @@ export function registerAgentImageTools(ctx: Context, runtime: ImageGenerationRu
       async execute(args) {
         await ensureImageModels()
         ensureConfigured()
+        if (args.action === 'cancel') {
+          const task = runtime.queue.cancel(args.task_id)
+          if (task === undefined) throw new ImageGenError(`Image generation task ${args.task_id} was not found.`, 'task-not-found')
+          return taskResult(task)
+        }
         return taskResult(findTask(args.task_id))
       },
-    })),
-    ctx.tools.register(defineTool({
-      name: 'taichi_cancel_image_generation_task',
-      description: 'Cancel a queued or running image generation task in the local queue.',
-      parameters: { task_id: { type: 'string', required: true, description: 'Task id returned by taichi_generate_image or taichi_edit_image.' } },
-      output: {
-        schema: taskResultSchema,
-        render: (_args, value) => renderTaskResult(value),
-        presentationMeta: (_args, value) => imagePresentationMeta(value),
-      },
-      presentResult: presentImageResult,
-      async execute(args) {
-        await ensureImageModels()
-        ensureConfigured()
-        const task = runtime.queue.cancel(args.task_id)
-        if (task === undefined) throw new ImageGenError(`Image generation task ${args.task_id} was not found.`, 'task-not-found')
-        return taskResult(task)
-      },
-    })),
+    }), { when: whenImage }),
   ]
   return () => {
     for (const dispose of disposers) dispose()

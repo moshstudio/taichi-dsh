@@ -618,17 +618,33 @@ button[data-desktop-ppt]:focus-visible{outline:2px solid var(--dsw-alias-label-p
 			});
 		}
 		function selectPresentationMode(client, mode, sessionId, activeMode) {
-            if (!client.bound) { mode.setMode(sessionId, activeMode); announcePptMode(sessionId); return; }
+			const applyLocal = () => {
+				mode.update(sessionId, (current) => ({
+					...current,
+					activeMode,
+					selectedId: activeMode === null ? null : current.selectedId,
+					engaged: activeMode !== null,
+					loading: false,
+					error: ""
+				}));
+				announcePptMode(sessionId);
+			};
+            if (!client.bound) {
+				applyLocal();
+				return Promise.resolve(true);
+            }
             mode.bump(sessionId);
             const revision = mode.revision(sessionId);
             mode.setLoading(sessionId, true);
-            client.call("presentation/mode", { mode: activeMode }).then(() => {
-                if (mode.revision(sessionId) !== revision) return;
-                announcePptMode(sessionId);
-                mode.setMode(sessionId, activeMode);
-                mode.setLoading(sessionId, false);
+            return client.call("presentation/mode", { mode: activeMode }).then(() => {
+                if (mode.revision(sessionId) !== revision) return false;
+                // Avoid setMode(): it bumps revision again and can strand loading:true
+                // when a fold/expand request is superseded mid-flight.
+				applyLocal();
+				return true;
             }).catch((reason) => {
                 if (mode.revision(sessionId) === revision) mode.setError(sessionId, reason instanceof Error ? reason.message : String(reason));
+				return false;
             });
         }
 		/** Compact selected-template thumbnail inside the resident input card. */
@@ -893,7 +909,7 @@ button[data-desktop-ppt]:focus-visible{outline:2px solid var(--dsw-alias-label-p
 		}
 		/** PPT option and template chooser shared by both Composer layouts. */
 		/* PERSONAL_TEMPLATE_MANAGER */
-		function OfficePptChooser({ client, mode, sessionId, t, placement, loadTemplates = true }) {
+		function OfficePptChooser({ client, mode, sessionId, t, placement, loadTemplates = true, clusterPhase = "expanded" }) {
 			const state = useMode(mode, sessionId);
 			const modeRootRef = (0, react.useRef)(null);
 			const templatePanelRef = (0, react.useRef)(null);
@@ -1065,9 +1081,14 @@ button[data-desktop-ppt]:focus-visible{outline:2px solid var(--dsw-alias-label-p
 				"data-selected": state.activeMode === "ppt" || void 0,
 				"aria-expanded": state.activeMode === "ppt",
 				"aria-pressed": state.activeMode === "ppt",
+				"aria-hidden": clusterPhase === "folded" || void 0,
+				tabIndex: clusterPhase === "folded" ? -1 : undefined,
 				"data-desktop-ppt": "",
+				"data-office-cluster-phase": clusterPhase,
+				"data-office-fold-index": "0",
+				style: { "--dso-fold-index": 0 },
                 "aria-busy": state.loading,
-                disabled: state.loading,
+                disabled: state.loading || clusterPhase !== "expanded",
 				onClick: togglePpt,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(DesktopPptIcon, {}), t("mode.label")]
 			});
@@ -1160,9 +1181,59 @@ button[data-desktop-ppt]:focus-visible{outline:2px solid var(--dsw-alias-label-p
 				loadTemplates: false
 			});
 		}
+		const OFFICE_CLUSTER_API = "__dshDesktopOfficeCluster";
+		const OFFICE_CLUSTER_READY = "dsh-desktop-office-cluster-ready";
+		function officeClusterApi() {
+			const api = window[OFFICE_CLUSTER_API];
+			return api && api.version === 1 ? api : null;
+		}
+		function useOfficeClusterPhase(sessionId) {
+			return react.useSyncExternalStore((listener) => {
+				let unsubscribe = officeClusterApi()?.subscribe?.(listener);
+				const onReady = () => {
+					unsubscribe?.();
+					unsubscribe = officeClusterApi()?.subscribe?.(listener);
+					listener();
+				};
+				window.addEventListener(OFFICE_CLUSTER_READY, onReady);
+				return () => {
+					window.removeEventListener(OFFICE_CLUSTER_READY, onReady);
+					unsubscribe?.();
+				};
+			}, () => {
+				const phase = officeClusterApi()?.getPhase?.(sessionId);
+				return phase === "folding" || phase === "folded" || phase === "expanding" || phase === "expanded" ? phase : "expanded";
+			}, () => "expanded");
+		}
 		/** PPT mode control in the native session-scoped hero options. */
 		function OfficePptStandardModeAction(props) {
+            const clusterPhase = useOfficeClusterPhase(props.sessionId);
             const state = useMode(props.mode, props.sessionId);
+            (0, react.useEffect)(() => {
+				const attachGate = () => {
+					const api = officeClusterApi();
+					if (!api?.registerFoldGate) return undefined;
+					return api.registerFoldGate(props.sessionId, async () => {
+						if (props.mode.snapshot(props.sessionId).activeMode !== "ppt") return true;
+						return selectPresentationMode(props.client, props.mode, props.sessionId, null);
+					});
+				};
+				let disposeGate = attachGate();
+				const onReady = () => {
+					disposeGate?.();
+					disposeGate = attachGate();
+				};
+				window.addEventListener(OFFICE_CLUSTER_READY, onReady);
+				return () => {
+					window.removeEventListener(OFFICE_CLUSTER_READY, onReady);
+					disposeGate?.();
+				};
+            }, [props.client, props.mode, props.sessionId]);
+            (0, react.useEffect)(() => {
+                if (clusterPhase === "expanded" && props.mode.snapshot(props.sessionId).loading) {
+                    props.mode.setLoading(props.sessionId, false);
+                }
+            }, [clusterPhase, props.mode, props.sessionId]);
             (0, react.useEffect)(() => {
                 if (!props.client?.bound) return;
                 let active = true;
@@ -1174,7 +1245,7 @@ button[data-desktop-ppt]:focus-visible{outline:2px solid var(--dsw-alias-label-p
                 return () => { active = false; };
             }, [props.client, props.mode, props.sessionId]);
             return (0, react_jsx_runtime.jsxs)(react.Fragment, { children: [
-                (0, react_jsx_runtime.jsx)(OfficePptChooser, { ...props, placement: "trigger" }),
+                (0, react_jsx_runtime.jsx)(OfficePptChooser, { ...props, placement: "trigger", clusterPhase }),
                 state.error && state.activeMode === null ? (0, react_jsx_runtime.jsx)("span", { role: "alert", children: state.error }) : null,
                 state.notice && state.activeMode !== null ? (0, react_jsx_runtime.jsx)("span", {
                     role: "status", "data-ppt-template-migration": "",

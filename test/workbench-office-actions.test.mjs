@@ -83,11 +83,14 @@ it.each([
   const input = container.querySelector('input')
   const office = [...container.querySelectorAll('button[data-office-mode]')]
   const ppt = container.querySelector('button[data-desktop-ppt]')
+  const cluster = [...container.querySelectorAll('button[data-office-cluster]')]
   expect(office.map(button => button.dataset.officeMode)).toEqual(['word', 'excel'])
   expect(ppt).not.toBeNull()
+  expect(cluster.map(button => button.dataset.officeCluster)).toEqual(['collapse'])
   const assertDisplay = hidden => {
     for (const button of office) expect(getComputedStyle(button).display === 'none').toBe(hidden)
     expect(getComputedStyle(ppt).display === 'none').toBe(hidden)
+    for (const button of cluster) expect(getComputedStyle(button).display === 'none').toBe(hidden)
     expect(getComputedStyle(container.querySelector('[data-test-other-action]')).display).not.toBe('none')
     expect(container.querySelectorAll('[data-test-conversation]')).toHaveLength(1)
     expect(container.querySelector('input')).toBe(input)

@@ -23,7 +23,7 @@
     "agent"
   ],
   "scripts": {
-    "postinstall": "patch-package && node scripts/release/install-brand-assets.mjs && install-electron --no",
+    "postinstall": "patch-package && node scripts/ensure-local-package-links.mjs && node scripts/release/install-brand-assets.mjs && install-electron --no",
     "dev": "npm run office:prepare:dev && npm run ppt:build && npm run imagegen:build && npm run account:build && npm run web:build && npm run market:build && electron-vite dev",
     "build": "npm run office:prepare && npm run ppt:build && npm run imagegen:build && npm run account:build && npm run web:build && npm run market:build && electron-vite build",
     "icons:generate": "node scripts/release/generate-app-icons.mjs",
@@ -44,10 +44,10 @@
     "package:dev:linux:x64": "node scripts/verify/verify-target.mjs linux x64 && npm run build && electron-builder --linux deb --x64 --publish never --config electron-builder.linux-dev.cjs",
     "package:win": "node scripts/verify/verify-target.mjs win32 x64 && npm run build && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never",
     "ppt:build": "node scripts/ppt/prepare-ppt-runtime.mjs",
-    "imagegen:build": "npm --prefix packages/dsh-taichi-image-generation run build",
-    "account:build": "npm --prefix packages/dsh-taichi-account run build",
-    "web:build": "npm --prefix packages/dsh-taichi-web run build",
-    "market:build": "npm --prefix packages/taichi-dshmarket run build",
+    "imagegen:build": "npm --prefix packages/dsh-taichi-image-generation run build && node scripts/ensure-local-package-links.mjs dsh-taichi-image-generation",
+    "account:build": "npm --prefix packages/dsh-taichi-account run build && node scripts/ensure-local-package-links.mjs dsh-taichi-account",
+    "web:build": "npm --prefix packages/dsh-taichi-web run build && node scripts/ensure-local-package-links.mjs dsh-taichi-web",
+    "market:build": "npm --prefix packages/taichi-dshmarket run build && node scripts/ensure-local-package-links.mjs taichi-dshmarket",
     "pretest": "npm run office:prepare && npm run ppt:build && npm run account:build && npm run web:build && npm run market:build",
     "pretest:watch": "npm run office:prepare && npm run ppt:build && npm run account:build && npm run web:build && npm run market:build",
     "office:prepare": "node scripts/office-runtime/prepare.mjs && node scripts/office-runtime/prepare-templates.mjs",

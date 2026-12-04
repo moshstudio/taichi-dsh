@@ -128,6 +128,7 @@ const nodeConfig: UserConfig = {
       '@deepseek-ai/cordis',
       '@deepseek-ai/dsh-settings',
       '@deepseek-ai/dsh-tools',
+      '@deepseek-ai/dsh-skill',
       '@deepseek-ai/dsh-attachment',
       '@deepseek-ai/dsh-credentials',
       '@deepseek-ai/dsh-llm',

@@ -29,6 +29,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-tools'
 import { canvasStore, CanvasConflictError } from './canvas-store.ts'
 import { ProposalStore, proposalStore, type CanvasProposalChange } from './canvas-proposal-store.ts'
 import { CONNECTION_ROLES, roleOf, withRole } from './client/canvas/connection-role.ts'
@@ -466,10 +467,11 @@ function parseRole(value: string): CanvasConnectionRole {
  *   mount when the user has not turned the plugin off.
  * @returns a disposer that unregisters every tool added here.
  */
-export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: boolean }): () => void {
+export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: boolean; announceToAgent?: boolean }): () => void {
   const ensureEnabled = (): void => {
     if (!config().enabled) throw new Error('The image/video plugin is disabled in settings; canvas tools are unavailable.')
   }
+  const whenCanvas = (): boolean => config().enabled
 
   const load = async (canvasId: string): Promise<CanvasDocument> => {
     const document = await canvasStore.read(canvasId)
@@ -491,8 +493,8 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
    *
    * 此前写路径是抛错的，理由是「起点不确定时继续算，会把坏掉的差异固化进新
    * 提案里」。但这么做的代价是整张画布对 Agent 失效：探针实测，用户随手删掉
-   * 一个提案点名的节点之后，`taichi_add_canvas_node` / `taichi_update_canvas_node` /
-   * `taichi_connect_canvas_nodes` **全部**失败，只有用户碰巧去点「接受」才能恢复。
+   * 一个提案点名的节点之后，`taichi_canvas_node` /
+   * `taichi_canvas_connection` **全部**失败，只有用户碰巧去点「接受」才能恢复。
    * 而 `acceptOne` 对同一条提案的判断是：它不可能再生效（`apply` 是纯函数，
    * 只要文档还缺那个节点，以后每一次都会失败），留着只会挡住队列，所以直接
    * 移除。两边对同一件事有两种判断，没有道理——按 `acceptOne` 那条来。
@@ -524,7 +526,7 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
    * 一条新提案。
    *
    * 为什么要先叠加已有提案：Agent 一次任务里通常连着几步——先
-   * `taichi_add_canvas_node`，再 `taichi_connect_canvas_nodes`。第二步要连的那个节点 id
+   * `taichi_canvas_node`，再 `taichi_canvas_connection`。第二步要连的那个节点 id
    * 还不存在于真实文档里（它只在提案里），不叠加就会报「节点不存在」，一整
    * 串操作只有第一步能成立。
    *
@@ -620,7 +622,7 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
   const disposers = [
     ctx.tools.register(defineTool({
       name: 'taichi_list_canvases',
-      description: 'List the user\'s infinite-canvas projects with their ids, node counts and revision. Use this to find the canvas to read or edit.',
+      description: 'List canvas projects.',
       parameters: {},
       output: {
         schema: { type: 'array', items: canvasSummarySchema },
@@ -648,11 +650,11 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
           updatedAt: value.updatedAt,
         }))
       },
-    })),
+    }), { when: whenCanvas }),
     ctx.tools.register(defineTool({
       name: 'taichi_read_canvas',
-      description: 'Read one canvas as a node graph: every node\'s id, type, title, position, prompt/model/text, plus the connections between them. Use the returned ids with the other canvas tools. Includes the changes you proposed that the user has not accepted yet (the same starting point the write tools use), so read it again after proposing instead of assuming your proposal is already on the canvas. This never starts a render.',
-      parameters: { canvas_id: { type: 'string', required: true, description: 'Canvas id from taichi_list_canvases.' } },
+      description: 'Read one canvas graph, including unaccepted proposals.',
+      parameters: { canvas_id: { type: 'string', required: true, description: 'Canvas id.' } },
       output: {
         schema: canvasViewSchema,
         render: (_args, value) => renderCanvasView(value as unknown as AgentCanvasView),
@@ -683,11 +685,11 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
         const note = [unaccepted, staleNote, view.note].filter((part): part is string => part !== undefined).join(' ')
         return { ...view, ...note === '' ? {} : { note } }
       },
-    })),
+    }), { when: whenCanvas }),
     ctx.tools.register(defineTool({
       name: 'taichi_create_canvas',
-      description: 'Create a new empty canvas project. Returns its id; add nodes to it with taichi_add_canvas_node.',
-      parameters: { title: { type: 'string', description: 'Canvas title. Defaults to a generic name.' } },
+      description: 'Create an empty canvas.',
+      parameters: { title: { type: 'string', description: 'Canvas title.' } },
       output: {
         schema: canvasViewSchema,
         render: (_args, value) => renderCanvasView(value as unknown as AgentCanvasView),
@@ -696,24 +698,24 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
         ensureEnabled()
         return viewOf(await canvasStore.create(args.title))
       },
-    })),
+    }), { when: whenCanvas }),
     ctx.tools.register(defineTool({
-      name: 'taichi_add_canvas_node',
-      description: 'Add one node to a canvas. A config node holds a prompt and model and waits for the user to press run — adding a node never spends money. Omit x/y to place it in a free column to the right of the existing nodes.',
+      name: 'taichi_canvas_node',
+      description: 'Propose adding, updating, or removing a canvas node.',
       parameters: {
+        action: { type: 'string', required: true, enum: ['add', 'update', 'remove'], description: 'add, update, or remove.' },
         canvas_id: { type: 'string', required: true, description: 'Canvas id.' },
-        type: { type: 'string', required: true, description: 'One of image, text, file, config, video, storyboard.' },
-        title: { type: 'string', description: 'Node title shown on the canvas.' },
-        prompt: { type: 'string', description: 'Prompt to store on the node (config/image nodes).' },
-        model: { type: 'string', description: 'Model id to preselect on the node; the canvas default is used when omitted.' },
+        type: { type: 'string', description: 'Node type. Required when action is add.' },
+        node_id: { type: 'string', description: 'Node id. Required when action is update or remove.' },
+        title: { type: 'string', description: 'Node title.' },
+        prompt: { type: 'string', description: 'Prompt for config or image nodes.' },
+        model: { type: 'string', description: 'Model alias. Uses the canvas default when omitted.' },
         text: { type: 'string', description: 'Body text for a text node.' },
-        mode: { type: 'string', enum: ['image', 'video', 'text'], description: 'config nodes only: what pressing run should produce. Default `image`.' },
-        x: { type: 'number', description: 'Canvas x. Defaults to a free spot.' },
-        y: { type: 'number', description: 'Canvas y. Defaults to a free spot.' },
-        // `createNode` 一直在读这两个键，但 schema 里没声明——模型无从得知能设，
-        // 而声明与不声明在这里的差别是「猜到的能用」与「文档上写着的能用」。
-        width: { type: 'number', description: 'Node width in canvas units. Defaults per type.' },
-        height: { type: 'number', description: 'Node height in canvas units. Defaults per type.' },
+        mode: { type: 'string', enum: ['image', 'video', 'text'], description: 'Config Run output kind. Defaults to image on add.' },
+        x: { type: 'number', description: 'X position.' },
+        y: { type: 'number', description: 'Y position.' },
+        width: { type: 'number', description: 'Node width.' },
+        height: { type: 'number', description: 'Node height.' },
       },
       output: {
         schema: canvasViewSchema,
@@ -721,48 +723,30 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
       },
       async execute(args) {
         ensureEnabled()
-        return await mutate(args.canvas_id, 'taichi_add_canvas_node', document => {
-          const node = createNode(args as Record<string, unknown>)
-          if (document.nodes.some(existing => existing.id === node.id)) throw new Error(`A node with id ${node.id} already exists on this canvas.`)
-          // 说明写着「省略 x/y 就放到现有节点右边」，而 `createNode` 的缺省是
-          // 0,0——于是 Agent 连着加三个节点，三个都叠在原点，用户打开画布只
-          // 看到最上面那一个。探针实测过：A/B/C 的坐标都是 (0,0)。
-          // `createNode` 已经照抄了模型给的两个轴，这里只补它没给的那一个。
-          if (typeof args.x !== 'number') node.x = nextColumnX(document)
-          if (typeof args.y !== 'number') node.y = 0
-          document.nodes.push(node)
-        })
-      },
-    })),
-    ctx.tools.register(defineTool({
-      name: 'taichi_update_canvas_node',
-      description: 'Change one node\'s title, prompt, model, plain text, position, size, or (config nodes only) what pressing run should produce. Only the fields you pass are touched.',
-      parameters: {
-        canvas_id: { type: 'string', required: true, description: 'Canvas id.' },
-        node_id: { type: 'string', required: true, description: 'Node id from taichi_read_canvas.' },
-        title: { type: 'string', description: 'New title.' },
-        prompt: { type: 'string', description: 'New prompt.' },
-        model: { type: 'string', description: 'New model id.' },
-        text: { type: 'string', description: 'New body text (text nodes).' },
-        x: { type: 'number', description: 'New x position.' },
-        y: { type: 'number', description: 'New y position.' },
-        // 与 `taichi_add_canvas_node` 对齐：它三个都收，这里原先一个都不收，于是
-        // 「加的时候选错了」只能删了重建——而重建会换掉节点 id、坐标和已经
-        // 连好的线。探针实测：update 传 mode/width/height 全部被静默忽略，
-        // 工具还回一句「This call changed nothing」。
-        width: { type: 'number', description: 'New node width in canvas units.' },
-        height: { type: 'number', description: 'New node height in canvas units.' },
-        mode: { type: 'string', enum: ['image', 'video', 'text'], description: 'config nodes only: what pressing run should produce.' },
-      },
-      output: {
-        schema: canvasViewSchema,
-        render: (_args, value) => renderCanvasView(value as unknown as AgentCanvasView),
-      },
-      async execute(args) {
-        ensureEnabled()
-        return await mutate(args.canvas_id, 'taichi_update_canvas_node', document => {
-          const node = document.nodes.find(candidate => candidate.id === args.node_id)
-          if (node === undefined) throw new Error(`Node ${args.node_id} was not found. Read the canvas again for current ids.`)
+        if (args.action === 'add') {
+          if (typeof args.type !== 'string' || args.type.trim() === '') throw new Error('action=add needs type.')
+          return await mutate(args.canvas_id, 'taichi_canvas_node', document => {
+            const node = createNode(args as Record<string, unknown>)
+            if (document.nodes.some(existing => existing.id === node.id)) throw new Error(`A node with id ${node.id} already exists on this canvas.`)
+            // 省略 x/y 时排到现有节点右侧。`createNode` 缺省是 0,0，这里只补没给的轴。
+            if (typeof args.x !== 'number') node.x = nextColumnX(document)
+            if (typeof args.y !== 'number') node.y = 0
+            document.nodes.push(node)
+          })
+        }
+        if (typeof args.node_id !== 'string' || args.node_id.trim() === '') throw new Error(`action=${args.action} needs node_id.`)
+        const nodeId = args.node_id
+        if (args.action === 'remove') {
+          return await mutate(args.canvas_id, 'taichi_canvas_node', document => {
+            const before = document.nodes.length
+            document.nodes = document.nodes.filter(node => node.id !== nodeId)
+            if (document.nodes.length === before) throw new Error(`Node ${nodeId} was not found. Read the canvas again for current ids.`)
+            document.connections = document.connections.filter(edge => edge.fromNodeId !== nodeId && edge.toNodeId !== nodeId)
+          })
+        }
+        return await mutate(args.canvas_id, 'taichi_canvas_node', document => {
+          const node = document.nodes.find(candidate => candidate.id === nodeId)
+          if (node === undefined) throw new Error(`Node ${nodeId} was not found. Read the canvas again for current ids.`)
           if (typeof args.title === 'string') node.title = args.title
           if (typeof args.x === 'number') node.x = args.x
           if (typeof args.y === 'number') node.y = args.y
@@ -772,8 +756,7 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
           if (typeof args.prompt === 'string') metadata.prompt = args.prompt
           if (typeof args.model === 'string') metadata.model = args.model
           if (typeof args.text === 'string') metadata.text = args.text
-          // `mode` 只对 config 有意义。静默写到别的类型上是让文档里长出一个
-          // 谁也不读的键；直说更省事，模型也不会以为自己改成了。
+          // `mode` 只对 config 有意义。静默写到别的类型上是让文档里长出一个谁也不读的键。
           if (typeof args.mode === 'string') {
             if (node.type !== 'config') throw new Error(`Node ${node.id} is a ${node.type} node; only config nodes carry a mode.`)
             metadata.mode = parseMode(args.mode)
@@ -781,39 +764,19 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
           if (Object.keys(metadata).length > 0) node.metadata = metadata
         })
       },
-    })),
+    }), { when: whenCanvas }),
     ctx.tools.register(defineTool({
-      name: 'taichi_remove_canvas_node',
-      description: 'Remove one node and every connection touching it.',
+      name: 'taichi_canvas_connection',
+      description: 'Propose connecting or disconnecting two canvas nodes.',
       parameters: {
+        action: { type: 'string', required: true, enum: ['connect', 'disconnect'], description: 'connect or disconnect.' },
         canvas_id: { type: 'string', required: true, description: 'Canvas id.' },
-        node_id: { type: 'string', required: true, description: 'Node id from taichi_read_canvas.' },
-      },
-      output: {
-        schema: canvasViewSchema,
-        render: (_args, value) => renderCanvasView(value as unknown as AgentCanvasView),
-      },
-      async execute(args) {
-        ensureEnabled()
-        return await mutate(args.canvas_id, 'taichi_remove_canvas_node', document => {
-          const before = document.nodes.length
-          document.nodes = document.nodes.filter(node => node.id !== args.node_id)
-          if (document.nodes.length === before) throw new Error(`Node ${args.node_id} was not found. Read the canvas again for current ids.`)
-          document.connections = document.connections.filter(edge => edge.fromNodeId !== args.node_id && edge.toNodeId !== args.node_id)
-        })
-      },
-    })),
-    ctx.tools.register(defineTool({
-      name: 'taichi_connect_canvas_nodes',
-      description: 'Connect one node\'s output to another node\'s input. This is what makes a canvas a runnable chain: the downstream node receives the upstream node\'s product as input.',
-      parameters: {
-        canvas_id: { type: 'string', required: true, description: 'Canvas id.' },
-        from_node_id: { type: 'string', required: true, description: 'Upstream node id (the producer).' },
-        to_node_id: { type: 'string', required: true, description: 'Downstream node id (the consumer).' },
+        from_node_id: { type: 'string', required: true, description: 'Upstream node id.' },
+        to_node_id: { type: 'string', required: true, description: 'Downstream node id.' },
         role: {
           type: 'string',
           enum: CONNECTION_ROLES,
-          description: 'What this connection carries. Default `input`, the plain 「feed this downstream」 meaning. `first` / `last` only matter when the downstream node is a video config: they pick which two pictures the interpolation runs between, instead of relying on the order the connections happen to sit in. `reference` means the picture is material, never a frame slot.',
+          description: 'Connection role for connect. Defaults to input.',
         },
       },
       output: {
@@ -822,8 +785,13 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
       },
       async execute(args) {
         ensureEnabled()
+        if (args.action === 'disconnect') {
+          return await mutate(args.canvas_id, 'taichi_canvas_connection', document => {
+            document.connections = document.connections.filter(edge => !(edge.fromNodeId === args.from_node_id && edge.toNodeId === args.to_node_id))
+          })
+        }
         if (args.from_node_id === args.to_node_id) throw new Error('A node cannot connect to itself.')
-        return await mutate(args.canvas_id, 'taichi_connect_canvas_nodes', document => {
+        return await mutate(args.canvas_id, 'taichi_canvas_connection', document => {
           const ids = new Set(document.nodes.map(node => node.id))
           if (!ids.has(args.from_node_id)) throw new Error(`Node ${args.from_node_id} was not found.`)
           if (!ids.has(args.to_node_id)) throw new Error(`Node ${args.to_node_id} was not found.`)
@@ -850,26 +818,7 @@ export function registerAgentCanvasTools(ctx: Context, config: () => { enabled: 
           }, role))
         })
       },
-    })),
-    ctx.tools.register(defineTool({
-      name: 'taichi_disconnect_canvas_nodes',
-      description: 'Remove the connection between two nodes, if one exists.',
-      parameters: {
-        canvas_id: { type: 'string', required: true, description: 'Canvas id.' },
-        from_node_id: { type: 'string', required: true, description: 'Upstream node id.' },
-        to_node_id: { type: 'string', required: true, description: 'Downstream node id.' },
-      },
-      output: {
-        schema: canvasViewSchema,
-        render: (_args, value) => renderCanvasView(value as unknown as AgentCanvasView),
-      },
-      async execute(args) {
-        ensureEnabled()
-        return await mutate(args.canvas_id, 'taichi_disconnect_canvas_nodes', document => {
-          document.connections = document.connections.filter(edge => !(edge.fromNodeId === args.from_node_id && edge.toNodeId === args.to_node_id))
-        })
-      },
-    })),
+    }), { when: whenCanvas }),
   ]
 
   return () => {

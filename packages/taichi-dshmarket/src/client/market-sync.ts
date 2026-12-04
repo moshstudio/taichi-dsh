@@ -25,7 +25,7 @@ import css from './Market.module.css'
 import { discoveryScan } from './MarketImages.tsx'
 import { type MarketStateCtx, observeUpdateCheckBoot, updateCheckBoot } from './market-state.tsx'
 import { RECONNECT_BUDGET_MS, RECONNECT_REQUEST_MS, SLOW_INSTALL_SECONDS } from './market-constants.ts'
-import { installedMap, sameInstalledMap } from './market-helpers.ts'
+import { installedMap, requestDesktopMarketRestart, sameInstalledMap } from './market-helpers.ts'
 import { headPinScrollTop, hostStickyOffset, isPinned, listScroller, markStuck } from './market-scroll.ts'
 import type { MarketSectionProps } from './market-types.ts'
 
@@ -554,6 +554,16 @@ const knownHostIdsRef = useRef(new Set<string>())
     if (Array.isArray(saved.restartNames) && saved.restartNames.length > 0) setRestartNames(saved.restartNames)
     if (typeof saved.removed === 'number' && saved.removed > 0) setRemovedCount(saved.removed)
     if (typeof saved.toggled === 'number' && saved.toggled > 0) setToggleRestart(saved.toggled)
+    // Same-boot reload restores the market banner; republish so the Desktop
+    // corner notice comes back too (it is not persisted by workbenches).
+    if (
+      (Array.isArray(saved.doneUrls) && saved.doneUrls.length > 0)
+      || (Array.isArray(saved.restartNames) && saved.restartNames.length > 0)
+      || (typeof saved.removed === 'number' && saved.removed > 0)
+      || (typeof saved.toggled === 'number' && saved.toggled > 0)
+    ) {
+      requestDesktopMarketRestart()
+    }
   }, [bootId])
 
   useEffect(() => {

@@ -78,6 +78,7 @@ export function registerOfficeRoutes(ctx, library, modes) {
         if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 512) throw new Error('Choose an active session')
         if (!modes) throw new Error('The document composer service is unavailable')
         if (endpoint === 'mode') await modes.select(sessionId, payload.mode)
+        else if (endpoint === 'cluster') await modes.selectCluster(sessionId, payload.phase)
         else if (endpoint === 'select') {
           const template = library.entry(payload.templateId)
           if (payload.revision !== template.revision) throw new Error('The example was updated; reload the catalogue')
@@ -86,7 +87,9 @@ export function registerOfficeRoutes(ctx, library, modes) {
         else if (endpoint !== 'state') throw new Error('Unknown Office operation')
         const state = await modes.state(sessionId)
         const selected = selectedTemplate(library, state)
-        return ok({ sessionId, mode: state.documentMode ?? null, presentationMode: state.presentationMode ?? null, templates: await library.list(),
+        return ok({ sessionId, mode: state.documentMode ?? null, presentationMode: state.presentationMode ?? null,
+          officeCluster: state.officeCluster === 'folded' || state.officeCluster === 'expanded' ? state.officeCluster : null,
+          templates: await library.list(),
           selectedTemplateId: selected?.id ?? null, selectionExpired: !!state.selectedDocumentTemplate && !selected })
       } catch (error) {
         return { ok: false, error: { code: 'office-request', message: error instanceof Error ? error.message : 'Office request failed', details: {} } }
