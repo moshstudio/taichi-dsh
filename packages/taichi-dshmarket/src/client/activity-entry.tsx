@@ -11,9 +11,11 @@
  * otherwise both buttons stay selected and the rail mark sticks. Home uses
  * the same event; this seat only closes when its own panel is current.
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import type { Translate } from './market-data.ts'
 import { MarketLogo } from './MarketLogo.tsx'
+import { acknowledgeUpdateNotifications, unseenNotificationNames, useUpdateNotifications } from './update-notifications.ts'
+import { SIDEBAR_PANEL_ID } from './sidebar-entry.ts'
 
 /** After the image studio (order 10), still in the main column under Home. */
 export const MARKET_ACTIVITY_ORDER = 20
@@ -110,16 +112,30 @@ export function createMarketPanelSeat(getLayout: () => MarketPanelLayout | undef
 type RailButtonProps = {
   type: 'button'
   'data-dsh-activity': ''
+  'data-dsh-activity-id': string
+  'data-dsh-activity-lock'?: 'true'
+  'data-badge'?: 'true'
   'aria-label': string
   'aria-current'?: 'page'
   'data-selected': 'true' | 'false'
   onClick: () => void
 }
 
+/** The rail reads this to refuse hiding the market's only door. */
+export interface MarketActivityEntry {
+  onlyDoor(): boolean
+  subscribe(listener: () => void): () => void
+}
+
+function subscribeNothing(): () => void {
+  return () => {}
+}
+
 export function MarketActivityButton({
   t,
   panel,
   bindTip,
+  entry,
 }: {
   t: Translate
   panel: MarketPanelSeat
@@ -127,8 +143,22 @@ export function MarketActivityButton({
   bindTip?: (props: RailButtonProps) => RailButtonProps
   /** Present when a host still wraps descriptions. The slot places this button. */
   component?: unknown
+  /** Sidebar entry, when this button is the market's activity registration. */
+  entry?: MarketActivityEntry
 }) {
   const open = useSyncExternalStore(panel.subscribe, panel.active, panel.active)
+  const onlyDoor = useSyncExternalStore(
+    entry?.subscribe ?? subscribeNothing,
+    () => entry?.onlyDoor() === true,
+    () => entry?.onlyDoor() === true,
+  )
+  const updates = useUpdateNotifications()
+  // Opening the page is the visit. The rail paints the dot; this only clears
+  // the unread set the Plugins indicator already uses.
+  useLayoutEffect(() => {
+    if (open) acknowledgeUpdateNotifications(updates)
+  }, [open, updates])
+  const unread = !open && unseenNotificationNames(updates).length > 0
   // Home and other rail seats announce dsh-activity-home. Leave only when
   // this panel is current so a sibling page can claim the column.
   useEffect(() => {
@@ -146,6 +176,9 @@ export function MarketActivityButton({
   const props: RailButtonProps = {
     type: 'button',
     'data-dsh-activity': '',
+    'data-dsh-activity-id': SIDEBAR_PANEL_ID,
+    ...(onlyDoor ? { 'data-dsh-activity-lock': 'true' as const } : {}),
+    ...(unread ? { 'data-badge': 'true' as const } : {}),
     'aria-label': t('nav'),
     'aria-current': open ? 'page' : undefined,
     'data-selected': open ? 'true' : 'false',

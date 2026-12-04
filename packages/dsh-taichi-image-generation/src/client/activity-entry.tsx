@@ -49,11 +49,15 @@ function ImageGlyph({ selected }: { selected: boolean }) {
 type RailButtonProps = {
   type: 'button'
   'data-dsh-activity': ''
+  'data-dsh-activity-id': string
   'aria-label': string
   'aria-current'?: 'page'
   'data-selected': 'true' | 'false'
   onClick: () => void
 }
+
+/** Stable id for the activity rail's saved order. */
+export const IMAGE_ACTIVITY_ID = 'taichi-image'
 
 export function ImageActivityButton({
   controller,
@@ -79,6 +83,7 @@ export function ImageActivityButton({
   const props: RailButtonProps = {
     type: 'button',
     'data-dsh-activity': '',
+    'data-dsh-activity-id': IMAGE_ACTIVITY_ID,
     'aria-label': tt('activity.image'),
     'aria-current': panelOpen ? 'page' : undefined,
     'data-selected': panelOpen ? 'true' : 'false',

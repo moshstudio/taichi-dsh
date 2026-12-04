@@ -1251,6 +1251,7 @@ describe('desktop account page', () => {
     expect(nodes(button.tree, node => node.props.className === 'dsh-desktop-tooltip')).toHaveLength(0)
     const accountButton = nodes(button.tree, node => node.props['data-dsh-taichi-account'] === 'true')[0]
     expect(accountButton?.props['data-dsh-activity']).toBe('')
+    expect(accountButton?.props['data-dsh-activity-id']).toBe('desktop-account')
     expect(accountButton?.props['aria-label']).toBe('open')
     expect(accountButton?.props['data-selected']).toBe('false')
     expect(accountButton?.type).toBe('button')

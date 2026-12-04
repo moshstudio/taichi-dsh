@@ -36,6 +36,7 @@ it('places a rail button on the activity slot and opens the studio from it', asy
   await mount(controller)
   const button = container?.querySelector('[data-dsh-activity-main] > button')
   expect(button?.getAttribute('data-dsh-activity')).toBe('')
+  expect(button?.getAttribute('data-dsh-activity-id')).toBe('taichi-image')
   expect(['图片', 'Image']).toContain(button?.getAttribute('aria-label'))
   expect(button?.getAttribute('aria-current')).toBeNull()
   expect(button?.getAttribute('data-selected')).toBe('false')

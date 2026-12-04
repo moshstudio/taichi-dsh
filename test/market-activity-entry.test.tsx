@@ -9,7 +9,8 @@ import {
   MarketActivityButton,
   requestActivitySidebar,
 } from '../packages/taichi-dshmarket/src/client/activity-entry.tsx'
-import type { MarketPanelLayout, MarketPanelSeat } from '../packages/taichi-dshmarket/src/client/activity-entry.tsx'
+import type { MarketActivityEntry, MarketPanelLayout, MarketPanelSeat } from '../packages/taichi-dshmarket/src/client/activity-entry.tsx'
+import { updateNotifications } from '../packages/taichi-dshmarket/src/client/update-notifications.ts'
 
 const PANEL_ID = 'taichi-dshmarket'
 
@@ -45,7 +46,11 @@ function createLayout(initial: string | null = null) {
   return layout
 }
 
-function mount(panel: MarketPanelSeat, bindTip?: (props: Record<string, unknown>) => Record<string, unknown>) {
+function mount(
+  panel: MarketPanelSeat,
+  bindTip?: (props: Record<string, unknown>) => Record<string, unknown>,
+  entry?: MarketActivityEntry,
+) {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -53,7 +58,7 @@ function mount(panel: MarketPanelSeat, bindTip?: (props: Record<string, unknown>
   return act(async () => {
     root?.render(
       <div data-dsh-activity-main="">
-        <MarketActivityButton t={key => key === 'nav' ? '插件市场' : key} panel={panel} {...slotProps} />
+        <MarketActivityButton t={key => key === 'nav' ? '插件市场' : key} panel={panel} entry={entry} {...slotProps} />
       </div>
     )
   })
@@ -80,6 +85,9 @@ it('places a rail button that opens the market panel', async () => {
   await mount(panel)
   const button = container?.querySelector('[data-dsh-activity-main] > button')
   expect(button?.getAttribute('data-dsh-activity')).toBe('')
+  expect(button?.getAttribute('data-dsh-activity-id')).toBe('taichi-dshmarket')
+  expect(button?.hasAttribute('data-dsh-activity-lock')).toBe(false)
+  expect(button?.hasAttribute('data-badge')).toBe(false)
   expect(button?.getAttribute('aria-label')).toBe('插件市场')
   expect(button?.getAttribute('aria-current')).toBeNull()
   expect(button?.getAttribute('data-selected')).toBe('false')
@@ -192,4 +200,51 @@ it('keeps the slotted button as the column item when the rail passes its tooltip
     button?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   expect(layout.selected).toEqual([PANEL_ID])
+})
+
+it('locks the button while the market is the only door', async () => {
+  const layout = createLayout()
+  const panel = createMarketPanelSeat(() => layout, PANEL_ID)
+  panel.attach()
+  const entry: MarketActivityEntry = {
+    onlyDoor: () => true,
+    subscribe: () => () => {},
+  }
+  await mount(panel, undefined, entry)
+  expect(container?.querySelector('[data-dsh-activity-main] > button')?.getAttribute('data-dsh-activity-lock')).toBe('true')
+})
+
+it('shows an unread dot until the market page is opened', async () => {
+  const layout = createLayout()
+  const panel = createMarketPanelSeat(() => layout, PANEL_ID)
+  panel.attach()
+  const original = globalThis.fetch
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    enabled: true,
+    checking: false,
+    stale: false,
+    error: null,
+    boot: 'boot-activity-badge',
+    checkedAt: null,
+    lastSuccessAt: null,
+    nextCheckAt: null,
+    updateExempt: [],
+    disabled: [],
+    blocked: [],
+    updates: { demo: { updateAvailable: true, current: '1', latest: '2' } },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+  const stop = updateNotifications.start()
+  try {
+    await act(async () => { await updateNotifications.refresh() })
+    await mount(panel)
+    const button = () => container?.querySelector('[data-dsh-activity-main] > button')
+    expect(button()?.getAttribute('data-badge')).toBe('true')
+    await act(async () => {
+      button()?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(button()?.getAttribute('data-badge')).toBeNull()
+  } finally {
+    stop()
+    globalThis.fetch = original
+  }
 })

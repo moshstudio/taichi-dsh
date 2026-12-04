@@ -307,8 +307,8 @@ function mountMarket(ctx: MarketClientContext): void {
       id: SIDEBAR_PANEL_ID,
       order: MARKET_ACTIVITY_ORDER,
       locale: NS,
-      inject: () => ({ t, panel: marketPanel }),
-    }, ((props: { t: Translate; panel: typeof marketPanel }) => h(MarketActivityButton, props)) as () => unknown)
+      inject: () => ({ t, panel: marketPanel, entry: sidebar }),
+    }, ((props: { t: Translate; panel: typeof marketPanel; entry?: SidebarEntry }) => h(MarketActivityButton, props)) as () => unknown)
     return () => {
       marketPanel.close()
       if (typeof off === 'function') (off as () => void)()

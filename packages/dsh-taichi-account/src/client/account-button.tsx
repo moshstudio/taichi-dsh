@@ -85,6 +85,7 @@ export function AccountButton({ t, wide, onStatus }: {
         <button
           type="button"
           data-dsh-activity=""
+          data-dsh-activity-id="desktop-account"
           data-dsh-taichi-account="true"
           data-signed-in={signedIn ? 'true' : 'false'}
           data-label={label}

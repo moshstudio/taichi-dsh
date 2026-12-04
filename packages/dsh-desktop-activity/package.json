@@ -8,6 +8,10 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./seat-layout": {
+      "types": "./seat-layout.d.ts",
+      "default": "./seat-layout.mjs"
+    },
     "./package.json": "./package.json"
   },
   "dsh": {

@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import vm from 'node:vm'
-import { describe, expect, it } from 'vitest'
-import { projectRoot } from './patch-path'
+import { describe, expect, it, beforeAll } from 'vitest'
 
 interface RailNode {
   type: unknown
@@ -31,8 +27,7 @@ function nodes(root: unknown, match: (node: RailNode) => boolean): RailNode[] {
   return match(node) ? [node, ...nested] : nested
 }
 
-function loadRail() {
-  const source = readFileSync(path.join(projectRoot, 'packages', 'dsh-desktop-activity', 'client.js'), 'utf8')
+async function loadRail() {
   let definition: {
     factory: (require: (id: string) => unknown) => {
       apply: (ctx: Record<string, unknown>) => void
@@ -51,23 +46,26 @@ function loadRail() {
     observe(): void {}
     disconnect(): void {}
   }
-  vm.runInNewContext(source, {
-    document: {
-      getElementById: () => null,
-      createElement: () => ({ id: '', dataset: {}, textContent: '' }),
-      head: { appendChild: () => undefined },
-      querySelector: () => null,
-      body: {},
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    },
-    window: {
-      __ModuleLoader__: {
-        load: (value: typeof definition) => { definition = value }
-      }
-    },
-    MutationObserver: MutationObserverStub
-  })
+  globalThis.MutationObserver = MutationObserverStub as unknown as typeof MutationObserver
+  const documentStub = {
+    getElementById: () => null,
+    createElement: () => ({ id: '', dataset: {}, textContent: '' }),
+    head: { appendChild: () => undefined },
+    querySelector: () => null,
+    body: {},
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => true,
+    activeElement: null
+  }
+  globalThis.document = documentStub as unknown as Document
+  globalThis.window = {
+    __ModuleLoader__: {
+      load: (value: typeof definition) => { definition = value }
+    }
+  } as unknown as Window & typeof globalThis
+  const clientHref = '../packages/dsh-desktop-activity/client.js'
+  await import(clientHref)
   if (!definition) throw new Error('activity client did not register')
   const React = {
     createElement(type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) {
@@ -118,7 +116,10 @@ function described(label: string, selected = false) {
 }
 
 describe('activity rail seats', () => {
-  const loaded = loadRail()
+  let loaded: Awaited<ReturnType<typeof loadRail>>
+  beforeAll(async () => {
+    loaded = await loadRail()
+  })
 
   it('declares a main seat and keeps the footer seat', () => {
     expect(loaded.rail.config.children).toMatchObject({
