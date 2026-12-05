@@ -21,6 +21,7 @@
     "test/market-installed-state.test.ts",
     "test/market-capability-flags.test.ts",
     "test/market-notice-priority.test.ts",
+    "test/market-desktop-restart-notice.test.ts",
     "test/market-perf-guards.test.ts",
     "test/taichi-region-probe.test.ts",
     "test/taichi-image-gateway.test.ts",
