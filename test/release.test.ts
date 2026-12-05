@@ -571,7 +571,10 @@ describe('GitHub release contract', () => {
     expect(unsignedPublish).toContain('releases/latest')
     expect(unsignedPublish).toContain('releases/archive/')
     expect(unsignedPublish).toContain('append_version_index')
+    expect(unsignedPublish).toContain('create_modelscope_api')
     expect(unsignedPublish).toContain('configure-rollout.mjs')
+    expect(unsignedPublish).toContain('MODELSCOPE_REPO_ID is required for unsigned publication')
+    expect(publishUnsigned?.steps?.some(step => step.env?.MODELSCOPE_ENDPOINT)).toBe(true)
     expect(workflow).toContain('太极-dsh $RELEASE_TAG（未签名）')
 
     const macUnsigned = jobs.macos?.steps?.find(step => step.name === 'Build unsigned ${{ matrix.label }} package')

@@ -13,9 +13,11 @@ The `Release desktop installers` Run workflow form has five inputs:
 | `checks` | `standard` (default) or `extended` (adds Windows full tests, three-scale recovery UI, packaged desktop smoke and development archive verification) |
 
 - `development`: unsigned Dev packages, no signing or publication; uses the checked-out package version. Leave version and source empty.
-- `unsigned`: production-identity packages with no Apple or Windows signature, e.g. `version=0.14.0`. With `target=all`, CI creates or updates a GitHub Release titled as unsigned and, when ModelScope is configured, publishes the update feed: `releases/latest/`, `releases/archive/<version>/`, and an appended `releases/versions.json`. It then configures a 5% gateway rollout when `CRASH_ADMIN_TOKEN` is set. It does not notarize, does not run the UKey signer, and does not wait for Feishu approval. A single-platform run packages that platform and skips publication. macOS Gatekeeper and Windows SmartScreen can warn because the publisher is unknown; update integrity remains HTTPS plus the sha512 in the generated metadata. The Chinese operator guide is [未签名更新指引](unsigned-update-guide.zh.md).
+- `unsigned`: current formal distribution. Production-identity packages with no Apple or Windows signature, e.g. `version=0.14.0`. With `target=all`, CI creates or updates a GitHub Release titled as unsigned and publishes the ModelScope update feed (`MODELSCOPE_REPO_ID` + `MODELSCOPE_TOKEN` required; optional `MODELSCOPE_ENDPOINT`, currently `https://www.modelscope.ai`): `releases/latest/`, `releases/archive/<version>/`, and an appended `releases/versions.json`. It then configures a 5% gateway rollout when `CRASH_ADMIN_TOKEN` is set. It does not notarize, does not run the UKey signer, and does not wait for Feishu approval. A single-platform run packages that platform and skips publication. macOS Gatekeeper and Windows SmartScreen can warn because the publisher is unknown; update integrity remains HTTPS plus the sha512 in the generated metadata. The Chinese operator guide is [未签名更新指引](unsigned-update-guide.zh.md).
 
   ```bash
+  npm run release:unsigned
+  # or:
   gh workflow run release.yml --ref main -f mode=unsigned -f target=all \
     -f version=0.14.0 -f checks=standard
   ```

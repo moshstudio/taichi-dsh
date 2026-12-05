@@ -44,7 +44,8 @@ def test_prefix(version: str, run_id: str) -> str:
 def download_url(repo_id: str, prefix: str, name: str) -> str:
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo_id):
         raise ValueError("Invalid ModelScope repository ID")
-    return f"https://modelscope.cn/models/{repo_id}/resolve/master/{quote(prefix + '/' + name, safe='/')}"
+    from modelscope_endpoint import modelscope_resolve_url
+    return modelscope_resolve_url(repo_id, quote(prefix + '/' + name, safe='/'))
 
 
 def verify_download(url: str, expected_size: int) -> None:
@@ -169,9 +170,9 @@ def main() -> None:
     changes_file = args.directory / "test-changes.md"
     changes_file.write_text(f"# 太极-dsh {args.version} 提测说明\n\n{changes}\n", encoding="utf-8")
     # Import the SDK only for uploads; the notification and selection logic is independently testable.
-    from modelscope.hub.api import HubApi
+    from modelscope_endpoint import create_modelscope_api
 
-    api = HubApi()
+    api = create_modelscope_api(token)
     for _, file in [*installers, ("提测说明", changes_file)]:
         url = download_url(repo_id, prefix, file.name)
         api.upload_file(

@@ -51,7 +51,8 @@
     "pretest": "npm run office:prepare && npm run ppt:build && npm run account:build && npm run web:build && npm run market:build",
     "pretest:watch": "npm run office:prepare && npm run ppt:build && npm run account:build && npm run web:build && npm run market:build",
     "office:prepare": "node scripts/office-runtime/prepare.mjs && node scripts/office-runtime/prepare-templates.mjs",
-    "office:prepare:dev": "node scripts/office-runtime/prepare.mjs --incremental && node scripts/office-runtime/prepare-templates.mjs --incremental"
+    "office:prepare:dev": "node scripts/office-runtime/prepare.mjs --incremental && node scripts/office-runtime/prepare-templates.mjs --incremental",
+    "release:unsigned": "node scripts/release/trigger-unsigned.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",

@@ -11,10 +11,12 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from modelscope_endpoint import modelscope_resolve_url
+
 
 def append_version_index(api, repo_id: str, token: str, version: str) -> None:
     url = (
-        f"https://modelscope.cn/models/{repo_id}/resolve/master/releases/versions.json"
+        f"{modelscope_resolve_url(repo_id, 'releases/versions.json')}"
         f"?release_index={uuid.uuid4().hex}"
     )
     request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})

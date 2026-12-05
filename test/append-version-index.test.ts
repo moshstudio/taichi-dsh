@@ -6,10 +6,11 @@ import { describe, expect, it } from 'vitest'
 describe('ModelScope release history append', () => {
   it('preserves origin history across releases and refuses writes after read or validation failures', () => {
     const output = execFileSync('python3', ['-c', String.raw`
-import json, sys, urllib.error
+import json, os, sys, urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 sys.path.insert(0, '.github/scripts')
+os.environ.pop('MODELSCOPE_ENDPOINT', None)
 import append_version_index as catalog
 
 api = MagicMock()
@@ -34,6 +35,12 @@ with patch.object(catalog.urllib.request, 'urlopen', return_value=response) as r
     assert all(req.full_url.startswith('https://modelscope.cn/models/example/desktop/resolve/master/releases/versions.json?') for req in requests)
     assert len({req.full_url for req in requests}) == 3
     assert requests[0].get_header('Cache-control') == 'no-cache'
+    os.environ['MODELSCOPE_ENDPOINT'] = 'https://www.modelscope.ai'
+    try:
+        catalog.append_version_index(api, 'example/desktop', 'fixture', '1.2.1')
+        assert read.call_args_list[-1].args[0].full_url.startswith('https://www.modelscope.ai/models/example/desktop/resolve/master/releases/versions.json?')
+    finally:
+        os.environ.pop('MODELSCOPE_ENDPOINT', None)
 for error in [TimeoutError('temporary failure'), urllib.error.HTTPError('https://example.com', 404, 'missing', {}, None)]:
     api.upload_file.reset_mock()
     with patch.object(catalog.urllib.request, 'urlopen', side_effect=error):
@@ -57,7 +64,7 @@ for invalid in [b'not json', b'{}', b'{"versions":[{"version":"bad"}]}']:
             raise AssertionError('invalid catalog accepted')
     api.upload_file.assert_not_called()
 print('append history behavior passed')
-`], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })
+`], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8', MODELSCOPE_ENDPOINT: '' } })
     expect(output).toContain('append history behavior passed')
   })
 

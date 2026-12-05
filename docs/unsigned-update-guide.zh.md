@@ -10,18 +10,31 @@
 
 ## 一次性准备
 
-1. GitHub Actions 变量 `MODELSCOPE_REPO_ID`、密钥 `MODELSCOPE_TOKEN`。
+1. GitHub Actions 变量与密钥：
+   - `MODELSCOPE_REPO_ID`（当前为 `TomJerry/taichi-dsh-desktop`）
+   - `MODELSCOPE_ENDPOINT`（当前为 `https://www.modelscope.ai`；国内站用 `https://modelscope.cn`）
+   - `MODELSCOPE_TOKEN`（对应该站点用户中心的 AccessToken）
 2. 在该 ModelScope 仓库创建 `releases/versions.json`，内容为 `{"versions":[]}`。没有这个文件时，发布会在写入历史索引前失败，不会把失败当成空历史。
-3. 网关 `DESKTOP_UPDATE_UPSTREAM` 指向该仓库的 `releases/`，使下面三个地址能读到对应文件：
+3. 网关 `DESKTOP_UPDATE_UPSTREAM` 必须代理到**同一站点**上该仓库的 `releases/`（`.ai` 与 `.cn` 不互通），使下面三个地址能读到对应文件：
    - `/updates/latest/`
    - `/updates/archive/<版本>/`
    - `/updates/versions.json`
-4. 密钥 `CRASH_ADMIN_TOKEN` 与网关 `DESKTOP_RELEASE_TOKEN` 相同。没有这个密钥时，安装包仍会上传，但不会写入灰度规则，已安装客户端不会收到更新。
+4. 密钥 `CRASH_ADMIN_TOKEN` 与网关 `DESKTOP_RELEASE_TOKEN` 相同。没有这个密钥时，安装包仍会上传，但不会写入灰度规则，已安装客户端不会自动收到更新。**当前运营选择：先不开灰度，因此先不配置该密钥。**
 5. 飞书确认、UKey 和公证都不是这条流程的前置条件。
 
 ## 发一版
 
-版本号用比当前已安装版本更高的 SemVer，不要加 `v` 前缀，平台必须是 `all`。只打 macOS 或只打 Windows 会打包，但不会发布。
+当前正式分发走 **unsigned**。版本号用比当前已安装版本更高的 SemVer，不要加 `v` 前缀，平台必须是 `all`。只打 macOS 或只打 Windows 会打包，但不会发布。
+
+一键触发（未传版本时自动取现有最高版的下一 patch）：
+
+```bash
+npm run release:unsigned
+# 或指定版本：
+npm run release:unsigned -- 0.14.0
+```
+
+等价的手动命令：
 
 ```bash
 gh workflow run release.yml --ref main -f mode=unsigned -f target=all \
@@ -34,7 +47,7 @@ gh workflow run release.yml --ref main -f mode=unsigned -f target=all \
 2. 把同一套安装包和 `latest.yml`、`latest-mac.yml` 上传到 ModelScope `releases/latest/`。
 3. 再复制到 `releases/archive/0.14.0/`。
 4. 把该版本追加进 `releases/versions.json`。已有版本不会重复追加。
-5. 在网关为 `mac`、`mac-intel`、`windows` 写入 5% 灰度。手动检查更新会跳过这个百分比；自动检查只会命中分桶内的安装。
+5. 若配置了 `CRASH_ADMIN_TOKEN`，再为 `mac`、`mac-intel`、`windows` 写入 5% 灰度；当前不开灰度时会跳过这一步。手动检查更新会跳过百分比；自动检查只会命中分桶内的安装。
 
 ## 用户侧
 

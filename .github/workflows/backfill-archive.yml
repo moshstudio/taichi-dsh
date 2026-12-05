@@ -47,6 +47,7 @@ jobs:
         env:
           MODELSCOPE_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
           MODELSCOPE_REPO_ID: ${{ vars.MODELSCOPE_REPO_ID }}
+          MODELSCOPE_ENDPOINT: ${{ vars.MODELSCOPE_ENDPOINT || 'https://modelscope.cn' }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
@@ -59,14 +60,16 @@ jobs:
           "$RUNNER_TEMP/ms-env/bin/pip" install -q modelscope
           "$RUNNER_TEMP/ms-env/bin/python3" <<'PY'
           import os, pathlib, sys
-          from modelscope.hub.api import HubApi
+          sys.path.insert(0, ".github/scripts")
+          from modelscope_endpoint import create_modelscope_api
+          from append_version_index import append_version_index
 
-          api = HubApi()
           token = os.environ["MODELSCOPE_TOKEN"]
           repo_id = os.environ["MODELSCOPE_REPO_ID"]
           tag = os.environ["RELEASE_TAG"]
           version = tag[1:] if tag.startswith("v") else tag
           src = pathlib.Path("release-assets")
+          api = create_modelscope_api(token)
 
           api.upload_folder(
               repo_id=repo_id,
@@ -77,8 +80,6 @@ jobs:
           )
           print(f"✅ Archived {src} -> {repo_id}/releases/archive/{version}")
 
-          sys.path.insert(0, ".github/scripts")
-          from append_version_index import append_version_index
           append_version_index(api, repo_id, token, version)
           print("✅ Appended release to releases/versions.json")
           PY
