@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -131,10 +132,18 @@ export async function ensureLocalPackageLinks(options = {}) {
   return { checked: entries.length, repaired, skipped }
 }
 
-const invokedDirectly = process.argv[1]
-  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+// Node resolves import.meta.url but leaves argv[1] linked. macOS temp dirs
+// are reached through /var -> /private/var, so a string compare skips the CLI.
+function invokedDirectly() {
+  try {
+    return process.argv[1] !== undefined
+      && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])
+  } catch {
+    return false
+  }
+}
 
-if (invokedDirectly) {
+if (invokedDirectly()) {
   const only = process.argv.slice(2)
   const result = await ensureLocalPackageLinks({ only })
   const repaired = result.repaired.length === 0 ? 'none' : result.repaired.join(', ')
