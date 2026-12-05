@@ -48,7 +48,8 @@ describe('ensure-local-package-links', () => {
       })
 
       expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
-      expect(path.resolve(await realpath(linkPath))).toBe(path.resolve(packageDir))
+      // macOS tmpdir is /var/folders, which realpath resolves through /private/var.
+      expect(path.resolve(await realpath(linkPath))).toBe(path.resolve(await realpath(packageDir)))
       expect(await readFile(path.join(linkPath, 'lib/index.js'), 'utf8')).toContain('fresh')
 
       const second = execFileSync(process.execPath, [path.join(root, 'scripts/ensure-local-package-links.mjs')], {
