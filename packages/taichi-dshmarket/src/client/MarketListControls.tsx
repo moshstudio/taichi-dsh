@@ -225,16 +225,80 @@ export function InstalledSortMenu({ value, onChange, t }: { value: InstalledSort
   )
 }
 
+type InstalledFilter = 'all' | 'updates' | 'problems' | 'disabled'
+
+/** One menu for installed filter chips + list sort (groups omit sort). */
+export function InstalledFilterSortMenu({
+  filter, onFilter, sort, onSort, showSort, t,
+}: {
+  filter: InstalledFilter
+  onFilter: (filter: InstalledFilter) => void
+  sort: InstalledSort
+  onSort: (sort: InstalledSort) => void
+  showSort: boolean
+  t: Translate
+}) {
+  const [open, setOpen] = useState(false)
+  const items = useMemo<MenuEntry[]>(() => {
+    const list: MenuEntry[] = [
+      { type: 'label', id: 'if-label', text: t('filtersButton') },
+      { id: 'filter:all', label: t('filterAll') },
+      { id: 'filter:updates', label: t('filterUpdates') },
+      { id: 'filter:problems', label: t('filterProblems') },
+      { id: 'filter:disabled', label: t('filterDisabled') },
+    ]
+    if (showSort) {
+      list.push(
+        { type: 'separator', id: 'if-sep' },
+        { type: 'label', id: 'is-label', text: t('installedSortLabel') },
+        { id: 'installed:default', label: t('installedSortDefault') },
+        { id: 'installed:name', label: t('installedSortName') },
+        { id: 'installed:newest', label: t('installedSortNewest') },
+        { id: 'installed:oldest', label: t('installedSortOldest') },
+      )
+    }
+    return list
+  }, [showSort, t])
+  const selectedIds = showSort
+    ? [`filter:${filter}`, `installed:${sort}`]
+    : [`filter:${filter}`]
+  return (
+    <Menu
+      open={open}
+      onClose={() => setOpen(false)}
+      selectedIds={selectedIds}
+      onSelect={(id) => {
+        if (id.startsWith('filter:')) onFilter(id.slice('filter:'.length) as InstalledFilter)
+        else if (id.startsWith('installed:')) onSort(id.slice('installed:'.length) as InstalledSort)
+      }}
+      align="end"
+      portal
+      anchor={(
+        <Button
+          variant="outline"
+          size="sm"
+          className={css.searchRowControl}
+          icon={open ? <IconChevronUpOutline14 size={14} /> : <IconChevronDownOutline14 size={14} />}
+          onClick={() => setOpen(openNow => !openNow)}
+        >{t('filterAndSort')}</Button>
+      )}
+      items={items}
+    />
+  )
+}
+
 /** Keep an empty search actionable without changing the user's sort or block list. */
-export function EmptyResults({ message, onClear, t }: {
-  message: 'empty' | 'blockedFilteredEmpty' | 'hostFilterEmpty' | 'aiSearchEmpty'
+export function EmptyResults({ message, onClear, clearLabel, t }: {
+  message: 'empty' | 'emptyTime' | 'blockedFilteredEmpty' | 'hostFilterEmpty' | 'aiSearchEmpty'
   onClear?: () => void
+  /** Prefer a minimal recovery label (e.g. clear time) over a blanket reset. */
+  clearLabel?: string
   t: Translate
 }) {
   return <div className={css.empty}>
     <div>{t(message)}</div>
     {onClear && <Button variant="outline" size="sm" className={css.retryBtn} onClick={onClear}>
-      {t('clearFilters')}
+      {clearLabel ?? t('clearFilters')}
     </Button>}
   </div>
 }

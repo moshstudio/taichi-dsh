@@ -75,6 +75,13 @@ let rollbackTarget: string | undefined
 const ROLLBACK_OWNER = Symbol('application-rollback')
 let rollbackOwnsUpdater = false
 let rollbackCompatibility: ((targetVersion: string) => Promise<{ compatible: boolean; reason?: string }>) | undefined
+let statusListeners = new Set<() => void>()
+
+/** Notify shell chrome (for example the Windows tray) when the update label may change. */
+export function onUpdateStatusChanged(listener: () => void): () => void {
+  statusListeners.add(listener)
+  return () => { statusListeners.delete(listener) }
+}
 
 function applicationRollback(): ApplicationRollback {
   return rollbackLedger ??= new ApplicationRollback(join(app.getPath('userData'), 'application-rollback.json'), {
@@ -515,6 +522,9 @@ function transition(event: UpdateStateEvent, manualOverride?: boolean): void {
   console.info('[updater] status', status.phase, status.percent ?? '')
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('updates:status-changed', getUpdateStatus())
+  }
+  for (const listener of statusListeners) {
+    try { listener() } catch (error: unknown) { console.error(error) }
   }
 }
 

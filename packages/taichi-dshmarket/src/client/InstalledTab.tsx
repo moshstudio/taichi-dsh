@@ -39,7 +39,7 @@ import {
   IconQuestionOutline14,
 } from './icons.ts'
 import { catalogReleaseSourceOf } from '../sources.ts'
-import { InstalledSortMenu } from './MarketListControls.tsx'
+import { InstalledFilterSortMenu } from './MarketListControls.tsx'
 import { activationMeta, hostRequirementChip } from './MarketStatusParts.tsx'
 import { CardDesc, Masonry } from './MarketLayout.tsx'
 import {
@@ -129,35 +129,30 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
   }
   return (
     <>
-      {/* On the Plugins page the update actions live here, beside the rows
-          they act on, instead of in the tab row on every tab. */}
+      {/* Wireframe: [搜索已安装…] [列表/分组] [筛选与排序] [全部更新 (n)] */}
       <div className={css.installedTopRow}>
+        <SearchInput
+          key="installed"
+          resetToken={installedSearchReset}
+          className={css.tabSearch}
+          placeholder={t('searchInstalledPh')}
+          value={qInstalled}
+          onCommit={setQInstalled}
+          t={t}
+        />
         <div className={css.viewBar}>
           <button type="button" className={installedView === 'list' ? `${css.viewBtn} ${css.viewOn}` : css.viewBtn} onClick={() => setInstalledView('list')}>{t('tabList')}</button>
           <button type="button" className={installedView === 'groups' ? `${css.viewBtn} ${css.viewOn}` : css.viewBtn} onClick={() => setInstalledView('groups')}>{t('tabGroups')}</button>
         </div>
+        <InstalledFilterSortMenu
+          filter={installedFilter}
+          onFilter={setInstalledFilter}
+          sort={installedSort}
+          onSort={setInstalledSort}
+          showSort={installedView === 'list'}
+          t={t}
+        />
         <div className={css.installedBatch}>{batchActions}</div>
-      </div>
-      <div className={css.installedFilters} role="group" aria-label={t('filtersButton')}>
-        {(['all', 'updates', 'problems', 'disabled'] as const).map(filter => (
-          <button
-            key={filter}
-            type="button"
-            className={installedFilter === filter ? `${css.viewBtn} ${css.viewOn}` : css.viewBtn}
-            aria-pressed={installedFilter === filter}
-            onClick={() => setInstalledFilter(filter)}
-          >{t(filter === 'all' ? 'filterAll' : filter === 'updates' ? 'filterUpdates' : filter === 'problems' ? 'filterProblems' : 'filterDisabled')}</button>
-        ))}
-      </div>
-      <div className={css.tabSearchRow}>
-        <SearchInput key="installed" resetToken={installedSearchReset} className={css.tabSearch} placeholder={t('searchPh')} value={qInstalled} onCommit={setQInstalled} t={t} />
-        {/* The order control belongs to the list only: groups are
-            ordered by the user's own group order, and offering to
-            sort them by install time would silently rearrange
-            something that is not sorted by anything else. */}
-        {installedView === 'list' && (
-          <InstalledSortMenu value={installedSort} onChange={setInstalledSort} t={t} />
-        )}
         {installedView === 'groups' && (
           creatingGroup
             ? (
@@ -550,10 +545,12 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                         </span>
                         {entry?.deprecated === true && <span className={css.depBadge}>{t('deprecatedBadge')}</span>}
                       </div>
-                      {!missing && name !== 'taichi-dshmarket' && (
-                        <span className={css.irowMenu}>{renderInstalledBlockMenu(name)}</span>
-                      )}
                       </div>
+                      {/* Meta, path, notes stay in details — the default row
+                          is name + status + switch + one action + more. */}
+                      <details className={css.irowDetail} open={isInstalledProblem(rowKind(name)) || undefined}>
+                      <summary className={css.irowDetailSummary}>{t('rowDetails')}</summary>
+                      <div className={css.irowDescBand}>
                       {(metaBits.length > 0 || updatable) && (
                         <div className={css.irowMeta}>
                           {metaBits.length > 0 && (
@@ -561,9 +558,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                               {metaBits.join(' · ')}
                             </span>
                           )}
-                          {/* Notes sit beside the installed version — the
-                              update button already says a newer cut exists,
-                              so a second "有新版本" band is just empty space. */}
                           {updatable && (
                             <button
                               type="button"
@@ -572,7 +566,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                                 name,
                                 status?.current ?? null,
                                 status?.latest ?? null,
-                                // Prefer the mature install target (#1193); else latest.
                                 status?.eligibleVersion ?? status?.latest ?? null,
                                 repoUrl,
                               )}
@@ -609,17 +602,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                                 </div>
                               )
                             : <div className={css.spec}>{specText}</div>}
-                      {/* The user's own note REPLACES the author's
-                          description (#347): a catalog blurb answers
-                          "what is this", written for strangers and
-                          often not in the reader's language, and
-                          cannot answer "why did I install this" —
-                          which is what someone with forty plugins
-                          is asking. The original stays one click
-                          away rather than being lost. */}
-                      <details className={css.irowDetail} open={isInstalledProblem(rowKind(name)) || undefined}>
-                      <summary className={css.irowDetailSummary}>{t('rowDetails')}</summary>
-                      <div className={css.irowDescBand}>
                         {notingName === name
                           ? (
                               <div className={css.noteEdit}>
@@ -796,6 +778,18 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                               <span className={css.src}>{t('replacementHint') + ' ' + entry.replacement}</span>
                             )}
                           </div>
+                          {entry.replacement !== undefined && (() => {
+                            const replacement = data?.plugins.find(r => r.name === entry.replacement)
+                            if (replacement === undefined) return null
+                            return (
+                              <div className={css.irowFootRow}>
+                                <Button variant="outline" size="sm" onClick={() => { setCat('all'); setQ(entry.replacement!); setTab('discover') }}>{t('viewReplacement')}</Button>
+                                {!isInstalled(replacement, catalogInstalled, repoIdentities, data?.plugins, repoHints) && (
+                                  <Button variant="outline" size="sm" onClick={() => setConfirming(replacement)}>{t('installReplacement')}</Button>
+                                )}
+                              </div>
+                            )
+                          })()}
                         </div>
                       )}
                       {updatingName === name && (
@@ -828,11 +822,13 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                         inventory uses for exactly this state. */}
                     {!missing && (() => {
                       const kind = rowKind(name)
-                      const label = showEnabledLabel(kind) ? t('switchOnLabel') : statusText(kind)
+                      // List and groups share statusText — never replace
+                      // "运行中" / "待重启" with the switch's "启用中".
+                      const label = statusText(kind)
                       if (label === '') return null
                       return (
-                      <span className={css.stateTag} role="status" data-on={kind === 'live' || kind === 'restart' ? 'true' : 'false'}>
-                        <span className={css.stateDot} data-on={kind === 'live' || kind === 'restart' ? 'true' : 'false'} />
+                      <span className={css.stateTag} role="status" data-on={showEnabledLabel(kind) ? 'true' : 'false'}>
+                        <span className={css.stateDot} data-on={showEnabledLabel(kind) ? 'true' : 'false'} />
                         {label}
                       </span>
                       )
@@ -850,20 +846,7 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                         switch's x depended on whether the update
                         slot rendered a button or a tag. */}
                     <span className={css.grow} />
-                    {entry !== undefined && entry.deprecated === true && entry.replacement !== undefined && (() => {
-                      const replacement = data?.plugins.find(r => r.name === entry.replacement)
-                      if (replacement === undefined) return null
-                      return (
-                        <>
-                          <Button variant="outline" size="sm" onClick={() => { setCat('all'); setQ(entry.replacement!); setTab('discover') }}>{t('viewReplacement')}</Button>
-                          {!isInstalled(replacement, catalogInstalled, repoIdentities, data?.plugins, repoHints) && (
-                            <Button variant="outline" size="sm" onClick={() => setConfirming(replacement)}>{t('installReplacement')}</Button>
-                          )}
-                        </>
-                      )
-                    })()}
-                    {/* Horizontal ops stay in one trailing unit so a
-                        wrap moves them together (#242, installed layout). */}
+                    {/* One primary action on the row; replacements stay in details. */}
                     <span className={css.irowTrailing}>
                     <span className={css.irowTrailingRow}>
                     {!missing && status?.sourceMigration !== undefined && (
@@ -883,9 +866,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                           : status !== undefined && generation && status.latest != null
                             ? <span className={css.metaTag} title={t('hostUpdateHint')}>{t('hostUpdateReady').replace('{0}', status.latest)}</span>
                           : status?.profileBlocked !== undefined && status.updateAvailable !== true
-                            // Another release in the profile is in the way (#1252).
-                            // One short word here; the sentence is in the tooltip
-                            // and, once, in the note above the list.
                             ? (
                                 <Tooltip label={profileBlockedText(status.profileBlocked, t)} side="top" delayMs={HOVER_TIP_DELAY_MS} portal maxWidth={280}>
                                   <span className={css.irowTrailingHint}>
@@ -896,8 +876,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                               )
                           : status && status.updateAvailable
                             ? (() => {
-                                  // Hint then button: clock+short wait stays visible,
-                                  // update action stays the rightmost control.
                                   const held = status.heldUpdate !== undefined
                                     ? heldUpdateBeside(status.heldUpdate, t)
                                     : null
@@ -922,9 +900,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                                         }}
                                       >{status.restoreRequired === true ? t('restoreOnline')
                                         : (() => {
-                                            // Status fact is versionless; the button is the
-                                            // one place that still names the target. Prefer
-                                            // the mature eligible cut, else latest (#layout).
                                             const target = status.eligibleVersion ?? status.latest
                                             return target != null && target !== ''
                                               ? `${t('update')} ${displayLatest(target)}`
@@ -934,8 +909,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                                   )
                                 })()
                             : status?.heldUpdate !== undefined
-                              // Held-only: no installable cut yet (#945). Same quiet
-                              // clock hint as beside the update button.
                               ? (() => {
                                   const held = heldUpdateBeside(status.heldUpdate, t)
                                   return (
@@ -952,26 +925,19 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                               : status?.unreleasedCommit != null
                                 ? <span className={css.metaTag} title={t('unreleasedCommitsHint')}>{t('unreleasedCommits').replace('{0}', displayLatest(status.unreleasedCommit))}</span>
                                 : status?.newerPrerelease !== undefined
-                                  // "Up to date" is true against `latest` and false
-                                  // for the reader: their pin is ahead of it, which
-                                  // means they are on a line `latest` does not name
-                                  // (#867). Name that line's newest build instead,
-                                  // and leave the decision with them — installing it
-                                  // is one click, and the market still does not
-                                  // offer anyone's prerelease by itself.
                                   ? (
-                                      <>
-                                        <span className={css.metaTag} title={t('newerPrereleaseHint')}>{t('newerPrereleaseAvailable').replace('{0}', status.newerPrerelease)}</span>
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
-                                          disabled={updatingName !== null || removingName !== null || busyUrl !== null}
-                                          onClick={() => doUpdate(name, false, false, status.newerPrerelease)}
-                                        >{t('install')}</Button>
-                                      </>
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={updatingName !== null || removingName !== null || busyUrl !== null}
+                                        onClick={() => doUpdate(name, false, false, status.newerPrerelease)}
+                                      >{t('install')} {status.newerPrerelease}</Button>
                                     )
                                   : <InstalledUpdateTag name={name} ready={updateCheck.ready} failed={updateCheck.failed} t={t} />}
                     {removingName === name && <span className={css.metaTag}>{t('uninstalling')}</span>}
+                    {!missing && name !== 'taichi-dshmarket' && (
+                      <span className={css.irowMenu}>{renderInstalledBlockMenu(name)}</span>
+                    )}
                     </span>
                     </span>
                     </div>

@@ -1,3 +1,5 @@
+import { catalogQueryHits } from '../search-match.ts'
+
 /** One status label for an installed row. The detail bands explain it; the row does not repeat it. */
 
 export type InstalledStatusKind =
@@ -23,17 +25,23 @@ export function installedStatusKind(input: {
   activation?: string | null
 }): InstalledStatusKind {
   if (input.library === true) return 'library'
-  if (input.checkFailed) return 'check-failed'
   const state = input.activation
+  // Load / activation state answers "can I use it now?". A failed update
+  // check is a separate fact (row tag / banner) and must not overwrite
+  // live or pending-restart with "未能检查".
   if (state === 'broken' || state === 'incompatible' || state === 'failed') return state
   if (input.disabled || state === 'disabled') return 'disabled'
   if (state === 'restart') return 'restart'
   if (state === 'inert') return 'inert'
   if (state === 'live') return 'live'
+  if (input.checkFailed) return 'check-failed'
   return 'unknown'
 }
 
-/** "Enabled" only when the plugin is actually running or waiting on a restart. */
+/**
+ * Switch chrome only: the control looks "on" while running or waiting to
+ * restart. The row's text status must still use statusText(kind), not this.
+ */
 export function showEnabledLabel(kind: InstalledStatusKind): boolean {
   return kind === 'live' || kind === 'restart'
 }
@@ -95,8 +103,5 @@ export function installedQueryHits(query: string, fields: {
   description?: string
   owner?: string
 }): boolean {
-  const needle = query.trim().toLowerCase()
-  if (needle === '') return true
-  return [fields.name, fields.spec, fields.note, fields.description, fields.owner]
-    .some(value => typeof value === 'string' && value.toLowerCase().includes(needle))
+  return catalogQueryHits(query, [fields.name, fields.spec, fields.note, fields.description, fields.owner])
 }

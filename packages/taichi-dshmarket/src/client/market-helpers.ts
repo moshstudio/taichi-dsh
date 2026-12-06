@@ -166,7 +166,7 @@ export function isAbsoluteLocalPath(path: string): boolean {
 /** `file:///abs` keeps one leading slash, like `file:/abs`. */
 export function localPathOf(spec: string): string | null {
   const match = /^(?:link|file):(?:\/\/(?=\/))?(.+)$/i.exec(spec)
-  return match !== null ? match[1] : null
+  return match?.[1] ?? null
 }
 
 /**

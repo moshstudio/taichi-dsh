@@ -115,14 +115,14 @@ export function CardDesc({ text, t, lines = 5, className, textClassName, onOpen 
   const [expanded, setExpanded] = useState(false)
   const [canExpand, setCanExpand] = useState(false)
   const base = textClassName === undefined ? css.desc : `${css.desc} ${textClassName}`
-  const clamp = lines === 2 ? css.descClamp2 : lines === 3 ? css.descClamp3 : css.descClamp
+  const clamp = (lines === 2 ? css.descClamp2 : lines === 3 ? css.descClamp3 : css.descClamp) ?? ''
   useLayoutEffect(() => {
     const el = ref.current
     if (el === null) return
     // Measured while clamped only: expanded, scrollHeight equals clientHeight
     // and would hide the button that collapses it again.
     const measure = () => {
-      if (!el.classList.contains(clamp)) return
+      if (clamp === '' || !el.classList.contains(clamp)) return
       setCanExpand(el.scrollHeight > el.clientHeight + 1)
     }
     measure()
@@ -258,22 +258,79 @@ export function ScreenshotLightbox({ shots, startIndex, onClose, t }: { shots: s
   const [index, setIndex] = useAutoCarousel(shots.length, startIndex, 0)
   const titlebarHeight = useWindowTitlebarHeight()
   const host = useMarketPortalHost()
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const indexRef = useRef(index)
+  indexRef.current = index
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const setIndexRef = useRef(setIndex)
+  setIndexRef.current = setIndex
+  const returnFocusRef = useRef<HTMLElement | null>(
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  )
   useEffect(() => {
-    // Capture phase + stopPropagation: the Settings dialog underneath is a
-    // Modal with its own Escape-to-close handling, also on window/document.
-    // Without this, one Escape press closed both layers at once — verified
-    // on a real host — because the modal's bubble-phase listener still fired
-    // after this one. Capture runs first and this stops it from reaching
-    // bubble phase at all, so only the top layer responds to one press.
+    const root = rootRef.current
+    if (root === null) return
+    const focusables = (): HTMLElement[] => Array.from(
+      root.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'),
+    ).filter(el => !el.hasAttribute('disabled') && el.tabIndex !== -1)
+    // Move focus into the overlay so Tab never lands on the confirm dialog
+    // underneath (whose primary action is Enter-to-install).
+    focusables()[0]?.focus()
+    // Capture phase + stopPropagation: the install Modal under this layer
+    // also listens for Escape / Enter. One Esc must close only the preview;
+    // Tab/Shift+Tab/Enter must stay inside the lightbox.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose() }
-      else if (e.key === 'ArrowLeft') { e.stopPropagation(); setIndex(index - 1) }
-      else if (e.key === 'ArrowRight') { e.stopPropagation(); setIndex(index + 1) }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onCloseRef.current()
+        return
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        e.stopPropagation()
+        setIndexRef.current(indexRef.current - 1)
+        return
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        e.stopPropagation()
+        setIndexRef.current(indexRef.current + 1)
+        return
+      }
+      if (e.key === 'Tab') {
+        const list = focusables()
+        if (list.length === 0) {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+        const active = document.activeElement
+        const at = list.findIndex(el => el === active)
+        const next = e.shiftKey
+          ? (at <= 0 ? list[list.length - 1]! : list[at - 1]!)
+          : (at === -1 || at >= list.length - 1 ? list[0]! : list[at + 1]!)
+        e.preventDefault()
+        e.stopPropagation()
+        next.focus()
+        return
+      }
+      // Enter / Space on non-controls must not activate the modal underneath.
+      if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index])
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      const opener = returnFocusRef.current
+      if (opener !== null && document.contains(opener) && typeof opener.focus === 'function') {
+        opener.focus()
+      }
+    }
+  }, [])
   // Into a container this package owns, never into document.body itself.
   //
   // In-tree rendering is not an option: the primitives' own Modal (the
@@ -296,7 +353,14 @@ export function ScreenshotLightbox({ shots, startIndex, onClose, t }: { shots: s
   // single opaque child it never touches, and everything this package
   // mounts or unmounts happens inside it.
   return createPortal(
-    <div className={css.lightbox} onClick={onClose}>
+    <div
+      ref={rootRef}
+      className={css.lightbox}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('lightboxOpen')}
+      onClick={onClose}
+    >
       {/* A literal "×" rather than IconCloseOutline16: the primitives
           package's own Modal uses that icon at runtime, but this package
           version's public type surface doesn't resolve it — `tsc` reports
@@ -309,8 +373,8 @@ export function ScreenshotLightbox({ shots, startIndex, onClose, t }: { shots: s
         onClick={onClose}
       >×</button>
       <LightboxImage
-        className={css.lightboxImg}
-        src={shots[index]!}
+        className={css.lightboxImg ?? ''}
+        src={shots[index] ?? shots[0] ?? ''}
         onClick={e => e.stopPropagation()}
       />
       {shots.length > 1 && (
@@ -327,9 +391,12 @@ export function ScreenshotLightbox({ shots, startIndex, onClose, t }: { shots: s
           ><IconChevronRightOutline14 size={18} /></button>
           <div className={css.lightboxDots} onClick={e => e.stopPropagation()}>
             {shots.map((src, i) => (
-              <span
+              <button
                 key={src}
+                type="button"
                 className={i === index ? `${css.lightboxDot} ${css.lightboxDotOn}` : css.lightboxDot}
+                aria-label={`${t('lightboxOpen')} ${String(i + 1)}`}
+                aria-current={i === index ? 'true' : undefined}
                 onClick={() => setIndex(i)}
               />
             ))}

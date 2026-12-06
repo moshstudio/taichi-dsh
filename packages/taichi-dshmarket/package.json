@@ -13,7 +13,7 @@
     "url": "git+https://github.com/dsh-market/dsh-market.git"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/run-tsdown.mjs && node scripts/normalize-client-banner.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/run-tsdown.mjs && node scripts/normalize-client-banner.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit"
   },
   "dependencies": {

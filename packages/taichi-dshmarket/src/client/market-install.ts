@@ -2,7 +2,7 @@
  * Market lists and install: the derived Discover/Favorites/Themes lists with pagination, file download and the install flow.
  */
 
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
   type ActivationInfo,
   api,
@@ -71,7 +71,15 @@ export function useMarketInstall(c: MarketInstallIn) {
   // scan below. Measured against a 9.7k-entry catalog: 433 ms of main thread
   // per arrival, 227–433 ms per scroll step (#1097). Screening by host is a
   // map lookup per row, so it runs after that scan instead of feeding it.
-  const recommendedView = isRecommendedView(cat, q, timeRange)
+  const privateUrls = useMemo(() => {
+    const urls = new Set<string>()
+    if (data === null) return urls
+    for (const plugin of data.plugins) {
+      if (getPrivateSignature(plugin.url) !== undefined) urls.add(plugin.url)
+    }
+    return urls
+  }, [data])
+  const recommendedView = isRecommendedView(cat, q, timeRange, sortField, sortDir, compatibleWithHost)
   const pluginsAll = useMemo(() => {
     if (data === null || recommendedView) return [] as RegistryPlugin[]
     const query = {
@@ -79,9 +87,9 @@ export function useMarketInstall(c: MarketInstallIn) {
       sort: `${sortField}-${sortDir}` as `${typeof sortField}-${typeof sortDir}`,
       sinceDays: timeRange === 'all' ? undefined : TIME_RANGE_DAYS[timeRange],
     }
-    return visiblePlugins(data.plugins, { ...query, compatibleWithHost: false })
+    return visiblePlugins(data.plugins, { ...query, compatibleWithHost: false, privateUrls })
   },
-    [data, q, cat, lang, sortField, sortDir, timeRange, recommendedView])
+    [data, q, cat, lang, sortField, sortDir, timeRange, recommendedView, privateUrls])
   // One plugin can be stored under the installed name or the catalog name.
   // Both have to hide the card and skip Update all (#657).
   // With nothing blocked — the default — the answer is false for every entry,
@@ -188,8 +196,9 @@ export function useMarketInstall(c: MarketInstallIn) {
       category: 'theme', query: qThemes, lang, categories: data.categories,
       sort: `${themeSortField}-${themeSortDir}`,
       sinceDays: themeTimeRange === 'all' ? undefined : TIME_RANGE_DAYS[themeTimeRange],
+      privateUrls,
     })),
-    [data, qThemes, lang, themeSortField, themeSortDir, themeTimeRange])
+    [data, qThemes, lang, themeSortField, themeSortDir, themeTimeRange, privateUrls])
   const themePlugins = useMemo(
     () => themePluginsAll.filter(plugin => !pluginBlocked(plugin)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,8 +228,9 @@ export function useMarketInstall(c: MarketInstallIn) {
       query: qFavorites, lang, categories: data.categories,
       sort: `${favSortField}-${favSortDir}`,
       sinceDays: favTimeRange === 'all' ? undefined : TIME_RANGE_DAYS[favTimeRange],
+      privateUrls,
     })),
-    [data, qFavorites, lang, favoriteUrlSet, favSortField, favSortDir, favTimeRange])
+    [data, qFavorites, lang, favoriteUrlSet, favSortField, favSortDir, favTimeRange, privateUrls])
   const favoritePlugins = useMemo(
     () => favoriteListed.filter(p => !pluginCategories(p).includes('theme')),
     [favoriteListed])
@@ -338,20 +348,24 @@ export function useMarketInstall(c: MarketInstallIn) {
   }, [refreshInstalled])
 
   const compatibilitySummary = (risks: CompatibilityNotice['risks']): string => {
-    if (risks.length === 0) return ''
     const first = risks[0]
+    if (first === undefined) return ''
     return `${first.plugin}: ${first.peer} ${first.range} vs ${first.resolved}`
   }
 
   /** Which name now resolves from two layers, and which layers those are. */
   const shadowSummary = (entries: NonNullable<CompatibilityNotice['shadowedNames']>): string => {
-    if (entries.length === 0) return ''
     const first = entries[0]
+    if (first === undefined) return ''
     const rest = entries.length > 1 ? ` (+${entries.length - 1})` : ''
     return `${first.name} — ${first.layers.join(' / ')}${rest}`
   }
 
+  // Synchronous lock: React state alone cannot stop a double-click before re-render.
+  const installLock = useRef(false)
   const doInstall = useCallback((plugin: RegistryPlugin, force = false, version?: string, preferReject = false) => {
+    if (installLock.current) return
+    installLock.current = true
     setBuildsSkipped(null)
     setConfirming(null)
     setInstallError(null)
@@ -381,6 +395,7 @@ export function useMarketInstall(c: MarketInstallIn) {
     })
       .then(res => res.json().then(body => ({ status: res.status, body })))
       .then(({ status, body }) => {
+        installLock.current = false
         setBusyUrl(null)
         sessionStorage.removeItem('taichi-dshm-pending')
         if (status === 202 && typeof body.operationId === 'string') {
@@ -608,6 +623,8 @@ export function useMarketInstall(c: MarketInstallIn) {
         // instead, and let the status poll decide: its recovery path marks
         // success once the plugin lands (busy-aware since #91) and strikes
         // out genuinely dead installs (#32).
+        // Release the click lock only — busyUrl stays until the poll settles.
+        installLock.current = false
       })
   }, [nextRecordId, refreshInstalled, rememberDrainMarker, t, installed])
 

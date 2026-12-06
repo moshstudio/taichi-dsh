@@ -26,7 +26,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { resolveDshHome } from './home-paths.ts'
 import { logEvent } from './log.ts'
-import { SEARCH_SYNONYM_GROUPS } from './search-synonyms.ts'
+import type { MarketCatalog } from './market-catalog.ts'
+import { searchText, synonymsOf } from './search-match.ts'
 import { pluginCategories, type Registry, type RegistryPlugin } from './registry.ts'
 
 /** How many candidates go to the model. Enough to cover a vague request, few enough to read. */
@@ -79,19 +80,16 @@ export function extractTerms(input: string): string[] {
 }
 
 /** Words that mean the same as `term` to a user (the same table the market search uses). */
-function synonymsOf(term: string): string[] {
-  const out = new Set<string>()
-  for (const group of SEARCH_SYNONYM_GROUPS) {
-    const terms = group.terms.map(value => value.toLowerCase())
-    if (!terms.includes(term)) continue
-    for (const value of [...terms, ...(group.broad ?? []).map(word => word.toLowerCase())]) if (value !== term) out.add(value)
-  }
-  return [...out]
+function recallSynonyms(term: string): string[] {
+  return synonymsOf(searchText(term))
 }
 
 const containsWord = (text: string, word: string): boolean => {
-  if (/\p{Script=Han}/u.test(word)) return text.includes(word)
-  return new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}s?($|[^a-z0-9])`, 'u').test(text)
+  const normalized = searchText(word)
+  if (normalized === '') return false
+  if (/\p{Script=Han}/u.test(normalized)) return text.includes(normalized)
+  const padded = ` ${text} `
+  return padded.includes(` ${normalized} `) || padded.includes(` ${normalized}s `)
 }
 
 const WEIGHT = { name: 8, category: 4, description: 3, owner: 1 } as const
@@ -108,10 +106,10 @@ function describe(plugin: RegistryPlugin, preferZh: boolean): string {
  * says little; "记住" says a lot); synonyms count for half.
  */
 function scoreFor(plugin: RegistryPlugin, terms: string[], categories: Registry['categories'], rarity: Map<string, number>): number {
-  const name = `${plugin.name} ${plugin.npm ?? ''}`.toLowerCase()
-  const owner = plugin.owner.toLowerCase()
-  const texts = Object.values(plugin.description ?? {}).filter((value): value is string => typeof value === 'string').map(value => value.toLowerCase())
-  const cats = pluginCategories(plugin).flatMap(id => [id, ...Object.values(categories[id] ?? {})]).map(value => value.toLowerCase())
+  const name = searchText(`${plugin.name} ${plugin.npm ?? ''}`)
+  const owner = searchText(plugin.owner)
+  const texts = Object.values(plugin.description ?? {}).filter((value): value is string => typeof value === 'string').map(value => searchText(value))
+  const cats = pluginCategories(plugin).flatMap(id => [id, ...Object.values(categories[id] ?? {})]).map(value => searchText(value))
   const best = (word: string): number => {
     if (containsWord(name, word)) return WEIGHT.name
     if (cats.some(value => containsWord(value, word))) return WEIGHT.category
@@ -126,7 +124,7 @@ function scoreFor(plugin: RegistryPlugin, terms: string[], categories: Registry[
     if (literal > 0) { total += literal * weight; continue }
     // Only through a synonym: worth half, so a plugin that says what the user
     // said still outranks one that says it another way.
-    const viaSynonym = Math.max(0, ...synonymsOf(term).map(best))
+    const viaSynonym = Math.max(0, ...recallSynonyms(term).map(best))
     total += (viaSynonym / 2) * weight
   }
   return total
@@ -137,7 +135,7 @@ const starsOf = (plugin: RegistryPlugin): number => typeof plugin.stars === 'num
 
 /** Inverse document frequency per term over the whole catalog text (literal matches only). */
 function termRarity(plugins: RegistryPlugin[], terms: string[]): Map<string, number> {
-  const texts = plugins.map(plugin => `${plugin.name} ${plugin.npm ?? ''} ${Object.values(plugin.description ?? {}).join(' ')}`.toLowerCase())
+  const texts = plugins.map(plugin => searchText(`${plugin.name} ${plugin.npm ?? ''} ${Object.values(plugin.description ?? {}).join(' ')}`))
   const total = texts.length
   return new Map(terms.map(term => {
     const df = texts.reduce((n, text) => n + (containsWord(text, term) ? 1 : 0), 0)
@@ -152,25 +150,28 @@ export interface Candidate {
 
 /**
  * The entries worth showing the model. Every entry matching any term, best
- * first; when fewer than the limit match (a vague or unmatched request), the
- * most downloaded of the rest fill the list, because a model can still pick
- * something sensible from popular plugins, and an empty list helps no one.
+ * first, at most `limit`. Nothing is filled in from popular plugins when the
+ * words match nothing. Identity is the catalog URL, so two same-named forks
+ * can both stay. `exclude` is those URLs (already installed). Equal scores
+ * put signed private entries first; that boost is not part of the score.
  */
-export function recall(registry: Registry, terms: string[], limit = CANDIDATE_LIMIT, exclude: ReadonlySet<string> = new Set()): { candidates: Candidate[]; matched: number } {
-  const usable = registry.plugins.filter(plugin => plugin.deprecated !== true && plugin.npm !== 'taichi-dshmarket' && plugin.name !== 'taichi-dshmarket' && !exclude.has(plugin.name))
+export function recall(
+  registry: Registry,
+  terms: string[],
+  limit = CANDIDATE_LIMIT,
+  exclude: ReadonlySet<string> = new Set(),
+  privateUrls: ReadonlySet<string> = new Set(),
+): { candidates: Candidate[]; matched: number } {
+  const usable = registry.plugins.filter(plugin => plugin.deprecated !== true && plugin.npm !== 'taichi-dshmarket' && plugin.name !== 'taichi-dshmarket' && !exclude.has(plugin.url))
   const rarity = termRarity(usable, terms)
   const scored = usable
     .map(plugin => ({ plugin, score: terms.length === 0 ? 0 : scoreFor(plugin, terms, registry.categories, rarity) }))
   const byPopularity = (a: Candidate, b: Candidate): number =>
     downloadsOf(b.plugin) - downloadsOf(a.plugin) || starsOf(b.plugin) - starsOf(a.plugin) || a.plugin.name.localeCompare(b.plugin.name)
-  const hits = scored.filter(item => item.score > 0).sort((a, b) => b.score - a.score || byPopularity(a, b))
-  const candidates = hits.slice(0, limit)
-  if (candidates.length < limit) {
-    const taken = new Set(candidates.map(item => item.plugin.name))
-    const rest = scored.filter(item => !taken.has(item.plugin.name)).sort(byPopularity)
-    candidates.push(...rest.slice(0, limit - candidates.length))
-  }
-  return { candidates, matched: hits.length }
+  const privateFirst = (a: Candidate, b: Candidate): number =>
+    (privateUrls.has(b.plugin.url) ? 1 : 0) - (privateUrls.has(a.plugin.url) ? 1 : 0)
+  const hits = scored.filter(item => item.score > 0).sort((a, b) => b.score - a.score || privateFirst(a, b) || byPopularity(a, b))
+  return { candidates: hits.slice(0, limit), matched: hits.length }
 }
 
 /** One recommended plugin, with everything a card needs to draw it. */
@@ -228,25 +229,19 @@ export interface ModelSelectionLike { provider: string; model: string; reasoning
 function catalogLine(plugin: RegistryPlugin, index: number, registry: Registry, preferZh: boolean): string {
   const cats = pluginCategories(plugin).map(id => registry.categories[id]?.[preferZh ? 'zh' : 'en'] ?? registry.categories[id]?.en ?? id).join('/')
   const stats = [typeof plugin.downloads === 'number' ? `downloads ${plugin.downloads}` : '', typeof plugin.stars === 'number' ? `stars ${plugin.stars}` : ''].filter(Boolean).join(', ')
-  return `${index + 1}. ${plugin.name} [${cats}] ${stats}\n   ${describe(plugin, preferZh).slice(0, 400)}`
+  return `${index + 1}. ${plugin.name} url=${plugin.url} [${cats}] ${stats}\n   ${describe(plugin, preferZh).slice(0, 400)}`
 }
 
 /** The instruction and the candidates, as the one message the model reads. */
 export function buildPickPrompt(request: string, registry: Registry, found: { candidates: Candidate[]; matched: number }, have?: UserSeeds): { system: string; user: string } {
   const preferZh = /\p{Script=Han}/u.test(request)
-  const weak = found.matched === 0
-    ? 'None of the candidates matched the request\'s words; they are only the most-downloaded plugins. Return an empty list unless one genuinely fits.'
-    : found.matched < found.candidates.length
-      ? `Only the first ${found.matched} candidates matched the request\'s words; the rest are popular fillers.`
-      : ''
   const system = [
     'You help a user pick plugins from the DSH plugin market. Answer ONLY with one JSON object, no prose around it:',
-    '{"intro": string, "picks": [{"name": string, "why": string}]}',
-    '- picks: the 1 to 5 candidates that best fit what the user actually wants, best first. Use names exactly as listed. Never include a name that is not in the list. Return [] if none fit.',
+    '{"intro": string, "picks": [{"url": string, "why": string}]}',
+    '- picks: the 1 to 5 candidates that best fit what the user actually wants, best first. Use each plugin\'s url exactly as listed. Never include a url that is not in the list. Return [] if none fit.',
     '- why: one short sentence on why it fits THIS request (not a copy of its description).',
     '- intro: one short sentence framing the result, e.g. what you understood they want, or that nothing fits.',
     `- Write intro and why in ${preferZh ? 'Simplified Chinese' : 'the language of the request'}.`,
-    weak,
     have === undefined ? '' : '- The user\'s installed and favorited plugins are listed too (installed ones are already left out of the candidates). Use them to judge what suits this user; skip near-duplicates of what they have.',
   ].filter(Boolean).join('\n')
   const mine = have === undefined ? [] : [
@@ -258,7 +253,7 @@ export function buildPickPrompt(request: string, registry: Registry, found: { ca
 }
 
 /** Pull the JSON object out of a model reply (it may wrap it in a code fence). */
-export function parsePickReply(text: string, allowed: Set<string>, max = 5): { intro: string; picks: Array<{ name: string; why: string }> } {
+export function parsePickReply(text: string, allowed: Set<string>, max = 5): { intro: string; picks: Array<{ name: string; url: string; why: string }> } {
   const start = text.indexOf('{'), end = text.lastIndexOf('}')
   let value: { intro?: unknown; picks?: unknown } | null = null
   if (start >= 0 && end > start) {
@@ -266,20 +261,29 @@ export function parsePickReply(text: string, allowed: Set<string>, max = 5): { i
   }
   if (value === null) {
     // A reply cut off at the token limit (or with a stray character) still
-    // names its picks: take every complete {"name": ..., "why": ...} in order.
-    const found = [...text.matchAll(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*"why"\s*:\s*"((?:[^"\\]|\\.)*)")?/gu)]
+    // names its picks: take every complete url or name, with why when present.
+    const found = [...text.matchAll(/"(url|name)"\s*:\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*"why"\s*:\s*"((?:[^"\\]|\\.)*)")?/gu)]
     if (found.length === 0) throw new Error('the model did not return JSON')
     const intro = /"intro"\s*:\s*"((?:[^"\\]|\\.)*)"/u.exec(text)?.[1] ?? ''
-    value = { intro, picks: found.map(match => ({ name: match[1], why: match[2] ?? '' })) }
+    value = {
+      intro,
+      picks: found.map(match => ({
+        url: match[1] === 'url' ? match[2] : '',
+        name: match[1] === 'name' ? match[2] : '',
+        why: match[3] ?? '',
+      })),
+    }
   }
-  const picks: Array<{ name: string; why: string }> = []
+  const picks: Array<{ name: string; url: string; why: string }> = []
   const seen = new Set<string>()
   if (Array.isArray(value.picks)) {
     for (const item of value.picks) {
+      const url = typeof item?.url === 'string' ? item.url.trim() : ''
       const name = typeof item?.name === 'string' ? item.name.trim() : ''
-      if (!allowed.has(name) || seen.has(name)) continue
-      seen.add(name)
-      picks.push({ name, why: typeof item?.why === 'string' ? item.why.trim().slice(0, 300) : '' })
+      const key = url !== '' ? url : name
+      if (key === '' || !allowed.has(key) || seen.has(key)) continue
+      seen.add(key)
+      picks.push({ name, url, why: typeof item?.why === 'string' ? item.why.trim().slice(0, 300) : '' })
       if (picks.length === max) break
     }
   }
@@ -371,15 +375,29 @@ async function askForPicks(options: {
   }
   let parsed: ReturnType<typeof parsePickReply>
   try {
-    const allowed = new Set(options.candidates.map(item => item.plugin.name))
+    const allowed = new Set<string>()
+    for (const item of options.candidates) {
+      allowed.add(item.plugin.url)
+      allowed.add(item.plugin.name)
+    }
     // Out of budget before the answer: the thinking often already holds it.
     parsed = text.trim() === '' && reasoning !== '' ? parsePickReply(reasoning, allowed, options.max) : parsePickReply(text, allowed, options.max)
   } catch {
     logEvent('warn', 'find-plugin', `unreadable model reply (${String(text.length)} chars, ${String(reasoning.length)} thinking): ${text.slice(0, 300)} … ${text.slice(-200)} | chunks: ${seen.join(' ')}`)
     throw new FindPluginError('model-failed', '模型的回答格式不对，没法整理成结果。请重试一次。 / The model\'s answer was not in the expected shape. Try again.')
   }
-  const byName = new Map(options.candidates.map(item => [item.plugin.name, item.plugin]))
-  return { intro: parsed.intro, picks: parsed.picks.map(({ name, why }) => ({ plugin: byName.get(name)!, why })) }
+  const byUrl = new Map(options.candidates.map(item => [item.plugin.url, item.plugin]))
+  const byName = new Map<string, RegistryPlugin[]>()
+  for (const item of options.candidates) {
+    const list = byName.get(item.plugin.name) ?? []
+    list.push(item.plugin)
+    byName.set(item.plugin.name, list)
+  }
+  const picks = parsed.picks.flatMap(({ name, url, why }) => {
+    const plugin = url !== '' ? byUrl.get(url) : byName.get(name)?.length === 1 ? byName.get(name)?.[0] : undefined
+    return plugin === undefined ? [] : [{ plugin, why }]
+  })
+  return { intro: parsed.intro, picks }
 }
 
 /** Recall, then let the model pick. Throws FindPluginError with a user-facing message. */
@@ -390,6 +408,8 @@ export async function findPlugins(options: {
   selection: ModelSelectionLike | undefined
   /** The user's own plugins, only when they allowed reading them. */
   have?: UserSeeds
+  /** Signed private-catalog URLs. Equal recall scores sort these first. */
+  privateUrls?: ReadonlySet<string>
   signal?: AbortSignal
 }): Promise<FindResult> {
   const request = options.request.trim()
@@ -397,7 +417,23 @@ export async function findPlugins(options: {
   const { llm, registry, selection } = options
   if (!hasModel(llm, selection)) throw new FindPluginError('no-model', NO_MODEL)
   const { have } = options
-  const found = recall(registry, extractTerms(request), CANDIDATE_LIMIT, new Set((have?.installed ?? []).map(plugin => plugin.name)))
+  const found = recall(
+    registry,
+    extractTerms(request),
+    CANDIDATE_LIMIT,
+    new Set((have?.installed ?? []).map(plugin => plugin.url)),
+    options.privateUrls ?? new Set(),
+  )
+  if (found.candidates.length === 0) {
+    return {
+      request,
+      intro: '',
+      picks: [],
+      model: selection.model,
+      at: new Date().toISOString(),
+      personalized: have !== undefined,
+    }
+  }
   const answer = await askForPicks({
     llm: llm!, selection, prompt: buildPickPrompt(request, registry, found, have), candidates: found.candidates,
     max: 5, maxTokens: 6000, temperature: 0.2, ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -441,9 +477,15 @@ export function userSeeds(registry: Registry, have: { installed: string[]; favor
  * not touched (so a recommendation can open a new need, not only repeat one).
  * Never what they already have, what was shown last time, or a deprecated one.
  */
-export function recommendCandidates(registry: Registry, seeds: RegistryPlugin[], exclude: string[] = [], limit = RECOMMEND_CANDIDATES): Candidate[] {
-  const skip = new Set([...seeds.map(plugin => plugin.name), ...exclude])
-  const usable = registry.plugins.filter(plugin => plugin.deprecated !== true && !isMarket(plugin) && !skip.has(plugin.name))
+export function recommendCandidates(
+  registry: Registry,
+  seeds: RegistryPlugin[],
+  exclude: string[] = [],
+  limit = RECOMMEND_CANDIDATES,
+  privateUrls: ReadonlySet<string> = new Set(),
+): Candidate[] {
+  const skip = new Set([...seeds.map(plugin => plugin.url), ...exclude])
+  const usable = registry.plugins.filter(plugin => plugin.deprecated !== true && !isMarket(plugin) && !skip.has(plugin.url))
   const catWeight = new Map<string, number>()
   for (const plugin of seeds) for (const id of pluginCategories(plugin)) catWeight.set(id, (catWeight.get(id) ?? 0) + 1)
   const termCount = new Map<string, number>()
@@ -459,7 +501,10 @@ export function recommendCandidates(registry: Registry, seeds: RegistryPlugin[],
     return { plugin, score: cats * 4 + words + popularity(plugin) }
   })
   const fresh = (candidate: Candidate): boolean => pluginCategories(candidate.plugin).every(id => !catWeight.has(id))
-  const byScore = (a: Candidate, b: Candidate): number => b.score - a.score || a.plugin.name.localeCompare(b.plugin.name)
+  const byScore = (a: Candidate, b: Candidate): number =>
+    b.score - a.score
+    || (privateUrls.has(b.plugin.url) ? 1 : 0) - (privateUrls.has(a.plugin.url) ? 1 : 0)
+    || a.plugin.name.localeCompare(b.plugin.name)
   const wider = Math.floor(limit / 4)
   const near = scored.filter(item => !fresh(item)).sort(byScore).slice(0, limit - wider)
   const far = scored.filter(fresh).sort((a, b) => popularity(b.plugin) - popularity(a.plugin) || byScore(a, b)).slice(0, limit - near.length)
@@ -469,8 +514,8 @@ export function recommendCandidates(registry: Registry, seeds: RegistryPlugin[],
 export function buildRecommendPrompt(registry: Registry, seeds: UserSeeds, candidates: Candidate[], preferZh: boolean): { system: string; user: string } {
   const system = [
     'You recommend plugins from the DSH plugin market to one user, based on the plugins they already installed and favorited. Answer ONLY with one JSON object, no prose around it:',
-    '{"intro": string, "picks": [{"name": string, "why": string}]}',
-    `- picks: ${String(RECOMMEND_MAX - 4)} to ${String(RECOMMEND_MAX)} candidates this user is most likely to want next, best first. Use names exactly as listed; never a name that is not in the list.`,
+    '{"intro": string, "picks": [{"url": string, "why": string}]}',
+    `- picks: ${String(RECOMMEND_MAX - 4)} to ${String(RECOMMEND_MAX)} candidates this user is most likely to want next, best first. Use each plugin's url exactly as listed; never a url that is not in the list.`,
     '- Read what they have as a picture of how they use DSH. Prefer plugins that add something they do not have yet, or go well with what they have; skip near-duplicates of plugins they already have.',
     '- Spread the picks over different needs rather than many plugins for one need. A well-used, maintained plugin beats an obscure one when both fit.',
     '- why: one short sentence. intro: one short sentence on what you read from their plugins.',
@@ -494,6 +539,8 @@ export async function recommendPlugins(options: {
   favorites: string[]
   exclude?: string[]
   preferZh: boolean
+  /** Signed private-catalog URLs. Equal scores sort these first. */
+  privateUrls?: ReadonlySet<string>
   llm: LlmLike | undefined
   selection: ModelSelectionLike | undefined
   signal?: AbortSignal
@@ -502,9 +549,12 @@ export async function recommendPlugins(options: {
   const seeds = userSeeds(registry, options)
   if (seeds.installed.length + seeds.favorited.length === 0) throw new FindPluginError('no-seeds', NO_SEEDS)
   if (!hasModel(llm, selection)) throw new FindPluginError('no-model', NO_MODEL)
-  let candidates = recommendCandidates(registry, [...seeds.installed, ...seeds.favorited], options.exclude ?? [])
+  const privateUrls = options.privateUrls ?? new Set<string>()
+  let candidates = recommendCandidates(registry, [...seeds.installed, ...seeds.favorited], options.exclude ?? [], RECOMMEND_CANDIDATES, privateUrls)
   // "Show others" ran out of fresh entries: start over rather than show nothing.
-  if (candidates.length < RECOMMEND_MAX && (options.exclude ?? []).length > 0) candidates = recommendCandidates(registry, [...seeds.installed, ...seeds.favorited])
+  if (candidates.length < RECOMMEND_MAX && (options.exclude ?? []).length > 0) {
+    candidates = recommendCandidates(registry, [...seeds.installed, ...seeds.favorited], [], RECOMMEND_CANDIDATES, privateUrls)
+  }
   const answer = await askForPicks({
     llm: llm!, selection, prompt: buildRecommendPrompt(registry, seeds, candidates, preferZh), candidates,
     max: RECOMMEND_MAX, maxTokens: 8000, temperature: 0.5, ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -625,42 +675,57 @@ function allowedSeeds(registry: Registry): UserSeeds | undefined {
 }
 
 /** The market page's AI search: the same recall and pick, with the default model. */
-export async function aiSearch(request: string, loadRegistry: () => Promise<Registry>, signal?: AbortSignal): Promise<FindResult> {
-  let registry: Registry
+export async function aiSearch(request: string, loadCatalog: () => Promise<MarketCatalog>, signal?: AbortSignal): Promise<FindResult> {
+  let catalog: MarketCatalog
   try {
-    registry = await loadRegistry()
+    catalog = await loadCatalog()
   } catch (error) {
     throw new FindPluginError('catalog', `暂时拿不到插件目录（${error instanceof Error ? error.message : String(error)}）。 / Could not reach the plugin catalog.`)
   }
-  const have = allowedSeeds(registry)
-  return findPlugins({ request, registry, llm: access.llm(), selection: access.defaultSelection(), ...(have === undefined ? {} : { have }), ...(signal === undefined ? {} : { signal }) })
+  const have = allowedSeeds(catalog.registry)
+  return findPlugins({
+    request,
+    registry: catalog.registry,
+    privateUrls: catalog.privateUrls,
+    llm: access.llm(),
+    selection: access.defaultSelection(),
+    ...(have === undefined ? {} : { have }),
+    ...(signal === undefined ? {} : { signal }),
+  })
 }
 
 /** The market page's "recommend for me": what the user has, judged by their default model. */
 export async function aiRecommend(
   have: { installed: string[]; favorites: string[]; exclude?: string[]; preferZh: boolean },
-  loadRegistry: () => Promise<Registry>,
+  loadCatalog: () => Promise<MarketCatalog>,
   signal?: AbortSignal,
 ): Promise<FindResult> {
-  let registry: Registry
+  let catalog: MarketCatalog
   try {
-    registry = await loadRegistry()
+    catalog = await loadCatalog()
   } catch (error) {
     throw new FindPluginError('catalog', `暂时拿不到插件目录（${error instanceof Error ? error.message : String(error)}）。 / Could not reach the plugin catalog.`)
   }
-  return recommendPlugins({ registry, ...have, llm: access.llm(), selection: access.defaultSelection(), ...(signal === undefined ? {} : { signal }) })
+  return recommendPlugins({
+    registry: catalog.registry,
+    privateUrls: catalog.privateUrls,
+    ...have,
+    llm: access.llm(),
+    selection: access.defaultSelection(),
+    ...(signal === undefined ? {} : { signal }),
+  })
 }
 
 /** Run one `/find-plugin`. The structured result is kept under the command id for the card renderer. */
 export async function runFindPlugin(
   invocation: FindPluginInvocation,
-  loadRegistry: () => Promise<Registry>,
+  loadCatalog: () => Promise<MarketCatalog>,
   models: ModelAccess,
 ): Promise<FindPluginResult> {
   if (invocation.rawInput.trim() === '') return { kind: 'error', text: USAGE }
-  let registry: Registry
+  let catalog: MarketCatalog
   try {
-    registry = await loadRegistry()
+    catalog = await loadCatalog()
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { kind: 'error', text: `暂时拿不到插件目录（${reason}），所以没法搜索。请稍后再试，或直接打开「插件」页的「插件市场」。 / Could not reach the plugin catalog (${reason}), so there is nothing to search. Try again in a moment, or open Plugins → Plugin Market.` }
@@ -670,8 +735,16 @@ export async function runFindPlugin(
   const own = invocation.agent.options
   const selection = own?.provider && own?.model ? { provider: own.provider, model: own.model } : models.defaultSelection()
   try {
-    const have = allowedSeeds(registry)
-    const result = await findPlugins({ request: invocation.rawInput, registry, llm: models.llm(), selection, ...(have === undefined ? {} : { have }), signal: invocation.signal })
+    const have = allowedSeeds(catalog.registry)
+    const result = await findPlugins({
+      request: invocation.rawInput,
+      registry: catalog.registry,
+      privateUrls: catalog.privateUrls,
+      llm: models.llm(),
+      selection,
+      ...(have === undefined ? {} : { have }),
+      signal: invocation.signal,
+    })
     rememberResult(invocation.commandId, result)
     // Also as this session's latest: on a blank session the chat draws no
     // command row, and the client shows the result from here instead.
@@ -693,11 +766,11 @@ export interface CommandsServiceLike {
 }
 
 /** Register `/find-plugin` on a host that has the command registry. */
-export function registerFindPlugin(commands: CommandsServiceLike, loadRegistry: () => Promise<Registry>, models: ModelAccess): () => void {
+export function registerFindPlugin(commands: CommandsServiceLike, loadCatalog: () => Promise<MarketCatalog>, models: ModelAccess): () => void {
   return commands.register({
     name: 'taichi-find-plugin',
     description: '用一句话在插件市场里找插件（用你的模型挑选） / Describe what you want; your model picks plugins from the market',
     input: { hint: '例如：通知类型的插件 · e.g. SEO writing' },
-    handler: invocation => runFindPlugin(invocation, loadRegistry, models),
+    handler: invocation => runFindPlugin(invocation, loadCatalog, models),
   })
 }

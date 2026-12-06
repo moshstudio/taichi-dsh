@@ -1,12 +1,37 @@
 /**
  * Discover categories: a sticky rail when the market is wide, a scrolling
- * chip row when it is not. The stylesheet picks which one is visible.
+ * chip row when it is not. The parent mounts only one mode for the current
+ * container width so a single interactive set is in the tree.
  */
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import css from './Market.module.css'
 import { categoryLabel, formatCount, pluginCategories, type Registry, type Translate } from './market-data.ts'
 import { RECOMMENDED_CATEGORY } from './discover-teasers.ts'
+import { DISCOVER_RAIL_MIN_WIDTH } from './store-surface.ts'
+
+/**
+ * Observe the Discover layout element and report rail vs chips.
+ * Pass the element itself (callback-ref / state), not a ref object — the
+ * layout only mounts after the catalog loads, so a stable ref identity would
+ * miss the first paint and leave mode stuck on chips while CSS still draws
+ * a two-column grid (squeezing the main column into the rail track).
+ */
+export function useDiscoverCategoryMode(root: HTMLElement | null): 'rail' | 'chips' {
+  const [mode, setMode] = useState<'rail' | 'chips'>('chips')
+  useLayoutEffect(() => {
+    if (root === null) return
+    const apply = (width: number) => setMode(width >= DISCOVER_RAIL_MIN_WIDTH ? 'rail' : 'chips')
+    apply(root.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) apply(entry.contentRect.width)
+    })
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [root])
+  return mode
+}
 
 /**
  * Bottom edge of the visible area that can clip the sticky rail.
@@ -113,13 +138,22 @@ export function CategoryRail({
       {count !== null && <span className={css.railCount}>{formatCount(count)}</span>}
     </button>
   )
-  const recommended = item(RECOMMENDED_CATEGORY, t('categoryRecommended'), null, mode === 'chips' ? css.chipItem : css.railItem)
+  const itemClass = mode === 'chips' ? (css.chipItem ?? '') : (css.railItem ?? '')
+  // Wireframe order: 推荐 / 全部 / 工具 / …
+  const recommended = item(RECOMMENDED_CATEGORY, t('categoryRecommended'), null, itemClass)
+  const all = item('all', t('all'), data.count, itemClass)
+  const rest = categories.map(id => item(
+    id,
+    categoryLabel(data.categories, id, lang),
+    counts.get(id) ?? 0,
+    itemClass,
+  ))
   if (mode === 'chips') {
     return (
       <div ref={chipsRef} className={chipsFade ? `${css.categoryChips} ${css.categoryChipsFade}` : css.categoryChips}>
-        {item('all', t('all'), data.count, css.chipItem)}
         {recommended}
-        {categories.map(id => item(id, categoryLabel(data.categories, id, lang), counts.get(id) ?? 0, css.chipItem))}
+        {all}
+        {rest}
       </div>
     )
   }
@@ -131,19 +165,20 @@ export function CategoryRail({
         className={css.categoryRailScroll}
         style={railMaxHeight === null ? undefined : { maxHeight: railMaxHeight }}
       >
-        {item('all', t('all'), data.count, css.railItem)}
         {recommended}
-        {categories.map(id => item(id, categoryLabel(data.categories, id, lang), counts.get(id) ?? 0, css.railItem))}
+        {all}
+        {rest}
       </div>
     </nav>
   )
 }
 
 export function ActiveFilters({
-  query, category, categoryLabelText, timeRange, timeLabel, sortField, sortDir, sortLabel,
-  compatible, onClearQuery, onClearCategory, onClearTime, onClearSort, onClearCompat, onClearAll, t,
+  query = '', category, categoryLabelText, timeRange, timeLabel, sortField, sortDir, sortLabel,
+  compatible, onClearCategory, onClearTime, onClearSort, onClearCompat, onClearAll, t,
 }: {
-  query: string
+  /** Kept for callers; the search box already shows the keyword — never a chip. */
+  query?: string
   category: string
   categoryLabelText: string
   timeRange: string
@@ -152,30 +187,38 @@ export function ActiveFilters({
   sortDir: string
   sortLabel: string
   compatible: boolean
-  onClearQuery: () => void
+  onClearQuery?: () => void
   onClearCategory: () => void
   onClearTime: () => void
   onClearSort: () => void
   onClearCompat: () => void
+  /** Resets filter conditions only — must not clear the search draft. */
   onClearAll: () => void
   t: Translate
 }) {
   const chips: Array<{ id: string; label: string; clear: () => void }> = []
-  if (query.trim() !== '') chips.push({ id: 'query', label: query.trim(), clear: onClearQuery })
-  if (category !== 'all') chips.push({ id: 'category', label: categoryLabelText, clear: onClearCategory })
+  const searching = query.trim() !== ''
+  const relevanceLabel = searching ? t('sortByRelevance').replace('{0}', sortLabel) : sortLabel
+  const sortChanged = !(sortField === 'downloads' && sortDir === 'desc')
+  // Recommended is the current place, not a removable filter. "All" is the
+  // catalog root and also not a chip. Only a concrete category earns one.
+  if (category !== 'all' && category !== RECOMMENDED_CATEGORY) {
+    chips.push({ id: 'category', label: categoryLabelText, clear: onClearCategory })
+  }
   if (timeRange !== 'all') chips.push({ id: 'time', label: timeLabel, clear: onClearTime })
-  if (!(sortField === 'downloads' && sortDir === 'desc')) chips.push({ id: 'sort', label: sortLabel, clear: onClearSort })
+  if (sortChanged) chips.push({ id: 'sort', label: relevanceLabel, clear: onClearSort })
   if (compatible) chips.push({ id: 'compat', label: t('filterCompat'), clear: onClearCompat })
-  if (chips.length === 0) return null
+  if (chips.length === 0 && !searching) return null
   return (
     <div className={css.activeFilters}>
+      {searching && !sortChanged && <span className={css.activeFilter}>{relevanceLabel}</span>}
       {chips.map(chip => (
         <button key={chip.id} type="button" className={css.activeFilter} onClick={chip.clear}>
           {chip.label}
           <span aria-hidden="true"> ×</span>
         </button>
       ))}
-      <button type="button" className={css.activeFilterClear} onClick={onClearAll}>{t('clearFilters')}</button>
+      {chips.length > 0 && <button type="button" className={css.activeFilterClear} onClick={onClearAll}>{t('clearFilters')}</button>}
     </div>
   )
 }

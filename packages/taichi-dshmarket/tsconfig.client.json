@@ -1,7 +1,7 @@
 {
   // Typecheck-only project for the browser client sources (src/client), which
-  // tsdown bundles into client/client.js. The host tsconfig.json excludes
-  // this tree; `npm run typecheck` runs both projects.
+  // tsdown bundles into client/client.js. Keeps Node types out of the client
+  // graph; `npm run typecheck` runs this after the whole-package check.
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
@@ -16,7 +16,8 @@
     "noEmit": true,
     "types": [],
     "strict": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": false
   },
   "include": [
     "src/client"

@@ -23,6 +23,8 @@
     "test/market-notice-priority.test.ts",
     "test/market-desktop-restart-notice.test.ts",
     "test/market-perf-guards.test.ts",
+    "test/market-store-surface.test.ts",
+    "test/market-install-primary.test.ts",
     "test/taichi-region-probe.test.ts",
     "test/taichi-image-gateway.test.ts",
     "test/taichi-web-providers.test.ts",

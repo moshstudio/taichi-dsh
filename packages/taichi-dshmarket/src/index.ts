@@ -17,7 +17,7 @@ import { MAX_AUTO_REPAIR_ATTEMPTS } from './pending-updates.ts'
 import { observeStartupRepair } from './startup-repair-report.ts'
 import type { AgentsServiceLike } from './agents.ts'
 import { modelAccess, registerFindPlugin, setModelAccess, type CommandsServiceLike, type LlmLike, type ModelSelectionLike } from './find-plugin.ts'
-import { loadRegistry } from './registry.ts'
+import { loadMarketCatalog } from './market-catalog.ts'
 
 export const name = 'taichi-dshmarket'
 
@@ -505,7 +505,7 @@ export function apply(ctx: Context, config?: Config): void {
   ctx.inject(['commands'], (commandsCtx: Context) => {
     const commands = (commandsCtx as unknown as { commands: CommandsServiceLike }).commands
     ;(commandsCtx as unknown as MarketEffectHost).effect(
-      () => registerFindPlugin(commands, () => loadRegistry(), modelAccess()),
+      () => registerFindPlugin(commands, () => loadMarketCatalog(), modelAccess()),
       'taichi-dshmarket: /find-plugin command',
     )
   })

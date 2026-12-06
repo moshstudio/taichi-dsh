@@ -11,12 +11,17 @@ import {
 } from '../packages/taichi-dshmarket/src/client/installed-status'
 
 describe('installed status', () => {
-  it('picks one label, with a failed check ahead of a live activation', () => {
+  it('keeps live/restart visible; update-check failure does not overwrite them', () => {
     expect(installedStatusKind({
       disabled: false,
       checkFailed: true,
       activation: 'live',
-    })).toBe('check-failed')
+    })).toBe('live')
+    expect(installedStatusKind({
+      disabled: false,
+      checkFailed: true,
+      activation: 'restart',
+    })).toBe('restart')
     expect(installedStatusKind({
       disabled: true,
       checkFailed: false,
@@ -27,6 +32,11 @@ describe('installed status', () => {
       checkFailed: false,
       activation: 'live',
     })).toBe('live')
+    expect(installedStatusKind({
+      disabled: false,
+      checkFailed: true,
+      activation: null,
+    })).toBe('check-failed')
   })
 
   it('keeps the trailing tag quiet until a finished check can stand behind it', () => {

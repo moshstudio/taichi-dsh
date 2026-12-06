@@ -5,6 +5,11 @@ declare module '*.module.css' {
   export default classes
 }
 
+declare module 'react-dom' {
+  import type { ReactNode } from 'react'
+  export function createPortal(children: ReactNode, container: Element | DocumentFragment): ReactNode
+}
+
 interface Window {
   /** Boot manifest written by the host page for bundle-layer plugins. */
   __DSH_BOOT__?: {

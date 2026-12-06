@@ -160,7 +160,8 @@ export function installPluginsUpdateIndicator(
         reconciling = true
         try {
           const entries = slots.entries('sidebar.panellist').filter(entry => entry.options.id === 'plugins' && entry.component !== Decoration)
-          const next = entries.length === 1 && (entries[0].options.priority ?? 0) === 0 && canWrap(entries[0]) ? entries[0] : undefined
+          const only = entries.length === 1 ? entries[0] : undefined
+          const next = only !== undefined && (only.options.priority ?? 0) === 0 && canWrap(only) ? only : undefined
           if (next === original) return
           remove()
           if (next === undefined) return

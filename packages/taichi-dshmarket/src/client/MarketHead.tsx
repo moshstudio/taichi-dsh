@@ -283,14 +283,14 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
           </div></Notice>
         )}
         {!marketGone && restartHold !== null && restartHold.boot === bootId && (
-          <div className={css.updateCheckNotice}>
+          <Notice id="restart-hold" severity="blocking" scope="global"><div className={css.updateCheckNotice}>
             <span role="status">{t('restartFirstNote')}</span>
-          </div>
+          </div></Notice>
         )}
         {!marketGone && profileBlocked !== null && (
-          <div className={css.updateCheckNotice}>
+          <Notice id="profile-blocked" severity="blocking" scope="global"><div className={css.updateCheckNotice}>
             <span role="status">{profileBlockedText(profileBlocked, t)}</span>
-          </div>
+          </div></Notice>
         )}
         {!envReady && (
           <Notice id="env" severity="blocking" scope="global"><div className={css.banner}>
@@ -305,28 +305,28 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
         )}
         {backupMessage !== null && <div className={css.backupMessage}>{backupMessage}</div>}
         {restoreErrors.length > 0 && (
-          <div className={css.banner}>
+          <Notice id="restore-errors" severity="error" scope="advanced"><div className={css.banner}>
             <IconWarningOutline16 size={14} className={css.bannerIcon} />
             <span className={css.grow}>
               <div><b>{t('restorePartial')}</b></div>
               {restoreErrors.map(error => <div key={error} className={css.spec}>{error}</div>)}
             </span>
-          </div>
+          </div></Notice>
         )}
         {/* #875: rendered only when DSH's own recovery replaced the profile
             patch — for every other profile this is null. */}
         <HostRecoveryBanner t={t} bootId={bootId} />
         {tab === 'installed' && pendingBackup !== null && (
-          <div className={css.banner}>
+          <Notice id="pending-backup" severity="action" scope="installed"><div className={css.banner}>
             <IconRefreshOutline14 size={14} className={css.bannerIcon} />
             <span className={css.grow}>{t('restoreMissing').replace('{0}', String(missingRestoreCount))}</span>
             <Button variant="primary" size="sm" disabled={backupBusy} onClick={() => setRestoreConfirmOpen(true)}>
               {backupBusy ? t('backupWorking') : t('restoreStart')}
             </Button>
-          </div>
+          </div></Notice>
         )}
         {pendingRefreshNames.length > 0 && (
-          <div className={css.banner}>
+          <Notice id="pending-refresh" severity="action" scope="global"><div className={css.banner}>
             <IconSparkle16 size={14} className={css.bannerIcon} />
             <span className={css.grow}><b>{pendingRefreshNames.length}</b> {t('refreshBanner')}</span>
             <Button
@@ -338,13 +338,13 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 location.reload()
               }}
             >{t('refresh')}</Button>
-          </div>
+          </div></Notice>
         )}
         {/* The market's own new version: named, with what updating does, on
             Installed; the Installed tab carries a dot so it is found. Once it
             is downloaded the restart notice below takes over. */}
         {showMarketOffer && tab === 'installed' && (
-          <div className={css.banner} data-taichi-dshm-market-offer>
+          <Notice id="market-offer" severity="info" scope="installed"><div className={css.banner} data-taichi-dshm-market-offer>
             <IconDownloadOutline16 size={14} className={css.bannerIcon} />
             <span className={css.grow}>
               {marketOffer.version !== null
@@ -369,12 +369,12 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 try { if (marketOffer.version !== null) localStorage.setItem(MARKET_OFFER_CLOSED_KEY, marketOffer.version) } catch { /* storage unavailable */ }
               }}
             ><IconCloseOutline16 size={14} /></button>
-          </div>
+          </div></Notice>
         )}
         {/* On the Plugins page this lives on Installed, next to the rows it is
             about; the Installed tab carries a dot so it is not missed. */}
         {pendingRestart > restartClosedAt && tab === 'installed' && (
-          <div className={css.banner}>
+          <Notice id="pending-restart" severity="action" scope="installed"><div className={css.banner}>
             <IconRefreshOutline14 size={14} className={css.bannerIcon} />
             <span className={css.grow} role="status"><b>{pendingRestart}</b> {t('restartBanner')}</span>
             <Tooltip
@@ -404,10 +404,10 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 }
               }}
             ><IconCloseOutline16 size={14} /></button>
-          </div>
+          </div></Notice>
         )}
         {activationWarnings.length > 0 && (
-          <div className={css.banner}>
+          <Notice id="activation-warnings" severity="error" scope="installed"><div className={css.banner}>
             <IconWarningOutline16 size={14} className={css.bannerIcon} />
             <span className={css.grow}>
               {activationWarnings.map(({ name, info }) => (
@@ -417,10 +417,10 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 </div>
               ))}
             </span>
-          </div>
+          </div></Notice>
         )}
         {tab === 'installed' && configNamespaceIssues.length > 0 && (
-          <div className={css.banner}>
+          <Notice id="config-namespace" severity="info" scope="installed"><div className={css.banner}>
             <IconWarningOutline16 size={14} className={css.bannerIcon} />
             <span className={css.grow}>
               {configNamespaceIssues.map(finding => (
@@ -432,7 +432,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 </div>
               ))}
             </span>
-          </div>
+          </div></Notice>
         )}
         {tab === 'installed' && <UpdateNotificationsPanel
           snapshot={notificationSnapshot} t={t}
@@ -448,7 +448,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
         />}
         {tab === 'installed' && <HostDependencyDiagnostics findings={hostDependencyFindings} t={t} />}
         {tab === 'installed' && brokenPluginNames.length > 0 && (
-          <div className={css.brokenPluginNotice}>
+          <Notice id="broken-plugins" severity="error" scope="installed"><div className={css.brokenPluginNotice}>
             {brokenPluginNames.map(name => (
               <div key={name} className={css.brokenPluginItem}>
                 <div className={css.brokenPluginText}>
@@ -486,7 +486,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 <span className={css.brokenPluginText}>{dismissBrokenError}</span>
               </div>
             )}
-          </div>
+          </div></Notice>
         )}
         </NoticeStack>
       </div>

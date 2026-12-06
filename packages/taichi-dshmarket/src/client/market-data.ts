@@ -5,7 +5,7 @@
 
 import type { DiagnosticReportV1 } from '../diagnostics.ts'
 import { findCatalogEntryForLocal } from '../catalog-local-match.ts'
-import { SEARCH_SYNONYM_GROUPS } from '../search-synonyms.ts'
+import { queryPlan, rankNormalizedFields, SEARCH_WEIGHT, searchText, type WeightedText } from '../search-match.ts'
 import { catalogReleaseSourceOf, NPM_NAME_RE, parseSourceUrl } from '../sources.ts'
 import type { StartupRepairSnapshot } from '../startup-repair-report.ts'
 import type { CheckoutRecoveryStatus } from '../pending-checkout-links.ts'
@@ -660,6 +660,8 @@ export interface ListQuery {
   hostCompatibility?: HostCompatibilityMap
   /** Hide only entries that are known to be incompatible; unknown stays visible. */
   compatibleWithHost?: boolean
+  /** Signed private-catalog URLs. Equal relevance sorts these ahead of official entries. */
+  privateUrls?: ReadonlySet<string>
 }
 
 /**
@@ -670,23 +672,6 @@ export interface ListQuery {
  */
 export function isMarketItself(plugin: Pick<RegistryPlugin, 'name' | 'npm'>): boolean {
   return plugin.name === 'dsh-market' || plugin.npm === 'dshmarket'
-}
-
-/**
- * A single pass that inserts a separator after the character on the left of
- * every Han ↔ Latin/number boundary. Punctuation is normalized separately
- * below. Keeping this generic lets `MCP管理`, `管理MCP`, and `OAuth2授权`
- * behave like their space-separated forms without product-specific aliases.
- */
-const searchScriptBoundary = /(?:\p{Script=Han}(?=[\p{Script=Latin}\p{N}])|[\p{Script=Latin}\p{N}](?=\p{Script=Han}))/gu
-
-/** Normalize package names, human text, and adjacent mixed-script terms alike. */
-function searchText(value: string): string {
-  return value.normalize('NFKC').toLowerCase()
-    .replace(searchScriptBoundary, '$& ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
 }
 
 /**
@@ -711,127 +696,23 @@ function cachedPluginSearchText(plugin: RegistryPlugin, value: string): string {
   return normalized
 }
 
-/**
- * Synonym lookup built from the curated table in search-synonyms.ts: a
- * normalized term -> the other words that mean the same thing. Built on first
- * use so it can reuse `searchText` above.
- */
-let synonymIndex: Map<string, string[]> | null = null
-
-function synonymsOf(term: string): string[] {
-  if (synonymIndex === null) {
-    const index = new Map<string, Set<string>>()
-    for (const group of SEARCH_SYNONYM_GROUPS) {
-      const terms = [...new Set(group.terms.map(searchText))].filter(Boolean)
-      const broad = (group.broad ?? []).map(searchText).filter(Boolean)
-      for (const term of terms) {
-        // One-character words would match half the catalog; never expand them.
-        if ([...term].length < 2) continue
-        const alts = index.get(term) ?? new Set<string>()
-        for (const other of [...terms, ...broad]) if (other !== term) alts.add(other)
-        index.set(term, alts)
-      }
-    }
-    synonymIndex = new Map([...index].map(([term, alts]) => [term, [...alts]]))
-  }
-  return synonymIndex.get(term) ?? []
-}
-
-/** One thing the user typed (a word, or a whole known phrase) and what else means it. */
-interface QueryUnit {
-  words: string[]
-  alts: Array<(text: string) => boolean>
-}
-
-const hanScript = /\p{Script=Han}/u
-
-/**
- * Latin synonyms match whole words only (plus a plural "s"), so `git` never
- * matches "digital" and `qq` never matches inside a longer token. Han words
- * have no word boundaries and match as substrings.
- */
-function synonymMatcher(alt: string): (text: string) => boolean {
-  if (hanScript.test(alt)) return text => text.includes(alt)
-  const exact = ` ${alt} `
-  const plural = ` ${alt}s `
-  return text => {
-    const padded = ` ${text} `
-    return padded.includes(exact) || padded.includes(plural)
-  }
-}
-
-function queryUnits(query: string, tokens: string[]): QueryUnit[] {
-  const whole = query === '' ? [] : synonymsOf(query)
-  if (whole.length > 0) return [{ words: tokens, alts: whole.map(synonymMatcher) }]
-  return tokens.map(token => ({ words: [token], alts: synonymsOf(token).map(synonymMatcher) }))
-}
-
-const WEIGHT_NAME = 700
-const WEIGHT_OWNER = 400
-const WEIGHT_PREFERRED_DESCRIPTION = 280
-const WEIGHT_OTHER_DESCRIPTION = 240
-const WEIGHT_CATEGORY = 180
-
-/**
- * Relevance within one field. Exact matches beat phrase matches, which beat
- * words scattered through the field; for a multi-word query every word must
- * occur in the same field. A prefix match is NOT ranked above a phrase match
- * anywhere else in the field: most catalog names start with `dsh-`, so that
- * distinction mostly punished the naming convention and overrode the sort
- * the user picked (#815: `computer-use-vision` with 355 downloads above
- * `dsh-computer-use` with 3.6k, under "downloads").
- *
- * Within a tier, one small tie-breaker (16, so it never lifts a hit into the
- * next tier): the query as a whole word beats the query buried in a longer
- * word ("git" in "digital"). Counting repeated mentions was tried and
- * dropped: it rewards keyword stuffing over popularity.
- */
-function fieldRelevance(
-  plugin: RegistryPlugin,
-  value: string | undefined,
-  query: string,
-  tokens: string[],
-  weight: number,
-): number {
-  if (!value) return 0
+function weighted(plugin: RegistryPlugin, value: string | undefined, weight: number): WeightedText[] {
+  if (typeof value !== 'string' || value === '') return []
   const text = cachedPluginSearchText(plugin, value)
-  if (text === '' || !tokens.every(token => text.includes(token))) return 0
-  if (text === query) return weight + 300
-  const padded = ` ${text} `
-  const wholeWord = tokens.every(token => !hanScript.test(token) && padded.includes(` ${token} `))
-  return weight + (text.includes(query) ? 200 : 150) + (wholeWord ? 16 : 0)
+  return text === '' ? [] : [{ text, weight }]
 }
 
 /**
- * Score for a field that only matches through synonyms: every typed unit is
- * present either literally or as a synonym. Always below the lowest literal
- * score (180 + 150), so a literal hit anywhere outranks it.
- */
-function synonymFieldRelevance(
-  plugin: RegistryPlugin,
-  value: string | undefined,
-  units: QueryUnit[],
-  weight: number,
-): number {
-  if (!value) return 0
-  const text = cachedPluginSearchText(plugin, value)
-  if (text === '') return 0
-  const ok = units.every(unit => unit.words.every(word => text.includes(word)) || unit.alts.some(match => match(text)))
-  return ok ? Math.floor(weight / 10) : 0
-}
-
-/**
- * Search ranking is field-aware rather than a popularity-only filter:
- * package identities outrank owners, descriptions, and categories. Words found only through the synonym
- * table (通知 -> 推送) rank below every literal hit. The selected
- * popularity/date sort remains the tie-breaker between equally relevant
- * entries.
+ * Search ranking is field-aware rather than a popularity-only filter.
+ * Each query word may land in a different field. Package identities outrank
+ * owners, descriptions, and categories. Words found only through the synonym
+ * table rank below every literal hit. The selected popularity/date sort
+ * remains the tie-breaker between equally relevant entries, after a private
+ * catalog entry.
  */
 function pluginRelevance(
   plugin: RegistryPlugin,
-  query: string,
-  tokens: string[],
-  units: QueryUnit[],
+  plan: ReturnType<typeof queryPlan>,
   lang: string,
   categories: Record<string, LocalizedText> | undefined,
 ): number {
@@ -843,38 +724,16 @@ function pluginRelevance(
     .map(([, value]) => value)
   const categoryIds = pluginCategories(plugin)
   const categoryLabels = categoryIds.flatMap(category => Object.values(categories?.[category] ?? {}))
-
-  const best = (scores: number[]) => Math.max(0, ...scores)
-  const kinds = [
-    best([
-      fieldRelevance(plugin, plugin.name, query, tokens, WEIGHT_NAME),
-      fieldRelevance(plugin, plugin.npm ?? undefined, query, tokens, WEIGHT_NAME),
-    ]),
-    fieldRelevance(plugin, plugin.owner, query, tokens, WEIGHT_OWNER),
-    best([
-      fieldRelevance(plugin, preferredDescription, query, tokens, WEIGHT_PREFERRED_DESCRIPTION),
-      ...otherDescriptions.map(value => fieldRelevance(plugin, value, query, tokens, WEIGHT_OTHER_DESCRIPTION)),
-    ]),
-    best([
-      ...categoryIds.map(value => fieldRelevance(plugin, value, query, tokens, WEIGHT_CATEGORY)),
-      ...categoryLabels.map(value => fieldRelevance(plugin, value, query, tokens, WEIGHT_CATEGORY)),
-    ]),
+  const fields = [
+    ...weighted(plugin, plugin.name, SEARCH_WEIGHT.name),
+    ...weighted(plugin, plugin.npm ?? undefined, SEARCH_WEIGHT.name),
+    ...weighted(plugin, plugin.owner, SEARCH_WEIGHT.owner),
+    ...weighted(plugin, preferredDescription, SEARCH_WEIGHT.preferredDescription),
+    ...otherDescriptions.flatMap(value => weighted(plugin, value, SEARCH_WEIGHT.otherDescription)),
+    ...categoryIds.flatMap(value => weighted(plugin, value, SEARCH_WEIGHT.category)),
+    ...categoryLabels.flatMap(value => weighted(plugin, value, SEARCH_WEIGHT.category)),
   ]
-  const literal = Math.max(...kinds)
-  if (literal > 0) {
-    return literal
-  }
-
-  if (!units.some(unit => unit.alts.length > 0)) return 0
-  return best([
-    synonymFieldRelevance(plugin, plugin.name, units, WEIGHT_NAME),
-    synonymFieldRelevance(plugin, plugin.npm ?? undefined, units, WEIGHT_NAME),
-    synonymFieldRelevance(plugin, plugin.owner, units, WEIGHT_OWNER),
-    synonymFieldRelevance(plugin, preferredDescription, units, WEIGHT_PREFERRED_DESCRIPTION),
-    ...otherDescriptions.map(value => synonymFieldRelevance(plugin, value, units, WEIGHT_OTHER_DESCRIPTION)),
-    ...categoryIds.map(value => synonymFieldRelevance(plugin, value, units, WEIGHT_CATEGORY)),
-    ...categoryLabels.map(value => synonymFieldRelevance(plugin, value, units, WEIGHT_CATEGORY)),
-  ])
+  return rankNormalizedFields(plan, fields)
 }
 
 /** Compare two already-filtered entries using the user's selected sort. */
@@ -908,14 +767,13 @@ function comparePlugins(a: RegistryPlugin, b: RegistryPlugin, sort: string): num
 /**
  * The discover list: category filter, then the published-within window, then
  * relevance-ranked search across package identity / owner / every localized
- * description / category ids and labels. With no search, only the selected
- * sort applies, preserving the existing discover-list behaviour.
+ * description / category ids and labels. A word may match in any of those
+ * fields. With no search, only the selected sort applies.
  * Pure — the section renders exactly this.
  */
 export function visiblePlugins(plugins: RegistryPlugin[], options: ListQuery): RegistryPlugin[] {
-  const query = searchText(options.query)
-  const tokens = query.split(' ').filter(Boolean)
-  const units = queryUnits(query, tokens)
+  const plan = queryPlan(options.query)
+  const privateUrls = options.privateUrls
   const scored = plugins.flatMap((plugin, index) => {
     if (isMarketItself(plugin)) return []
     const categories = pluginCategories(plugin)
@@ -923,12 +781,14 @@ export function visiblePlugins(plugins: RegistryPlugin[], options: ListQuery): R
     if (options.sinceDays !== undefined && !withinDays(plugin.added, options.sinceDays)) return []
     const compatibilityKey = options.compatibleWithHost === true ? hostCompatibilityKey(plugin) : null
     if (compatibilityKey !== null && options.hostCompatibility?.[compatibilityKey]?.status === 'incompatible') return []
-    const relevance = query === '' ? 0 : pluginRelevance(plugin, query, tokens, units, options.lang, options.categories)
-    return relevance === 0 && query !== '' ? [] : [{ plugin, relevance, index }]
+    const relevance = plan.query === '' ? 0 : pluginRelevance(plugin, plan, options.lang, options.categories)
+    return relevance === 0 && plan.query !== '' ? [] : [{ plugin, relevance, index }]
   })
 
+  const privateRank = (plugin: RegistryPlugin) => privateUrls?.has(plugin.url) === true ? 1 : 0
   return scored.sort((a, b) =>
     b.relevance - a.relevance
+    || privateRank(b.plugin) - privateRank(a.plugin)
     || comparePlugins(a.plugin, b.plugin, options.sort)
     || a.index - b.index,
   ).map(row => row.plugin)
@@ -1889,7 +1749,9 @@ function pickBilingualPair(text: string, lang: 'zh' | 'en'): string {
 
   // Prefer the split with the largest CJK contrast when the text has more
   // than one ` / ` (English prose can contain the same separator).
-  let bestLeft = parts[0]
+  const initialLeft = parts[0]
+  if (initialLeft === undefined) return text
+  let bestLeft = initialLeft
   let bestRight = parts.slice(1).join(sep)
   let bestScore = Math.abs(cjkCount(bestLeft) - cjkCount(bestRight))
   for (let i = 1; i < parts.length - 1; i++) {

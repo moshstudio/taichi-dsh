@@ -17,6 +17,8 @@
   --dshm-catalog-row: 20px;
   --dshm-catalog-col: 16px;
   --dshm-masonry-gap: 16px;
+  /* Floor for one catalog card; wide layouts fill up to 3 columns. */
+  --dshm-card-min-width: 280px;
   --dshm-card-pad-y: 16px;
   --dshm-card-pad-x: 18px;
   --dshm-card-gap: 10px;
@@ -359,10 +361,24 @@
 /* width, not just max-width — a slot with only a height reservation still
    collapses to zero width until the image loads, so the strip snaps wider
    the instant each one arrives instead of holding its place from the start. */
+.shotBtn {
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  flex: 0 0 auto;
+  cursor: pointer;
+  border-radius: var(--dsw-radius-lg, 16px);
+}
+.shotBtn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
+  outline-offset: 2px;
+}
 .shot {
   width: 220px;
   height: 150px;
-  flex: 0 0 auto;
+  display: block;
   object-fit: cover;
   border-radius: var(--dsw-radius-lg, 16px);
   border: 0.5px solid var(--dsw-alias-border-l3, #d9dde3);
@@ -472,6 +488,8 @@
 .lightboxDot {
   width: 7px;
   height: 7px;
+  padding: 0;
+  border: 0;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.4);
   cursor: pointer;
@@ -863,18 +881,30 @@
   align-items: start;
   gap: 10px;
 }
-/* Discover catalog. Cards stay as tall as their content; the install control
-   sits in the header row, beside the title. */
+/* Discover catalog. Same-row cards stretch together; blurb band is fixed height.
+   Column count follows the grid's own width (after the category rail): each
+   track is ≥ --dshm-card-min-width, and ≥ ~1/3 of the row (max 3 columns). */
 .catalogGrid {
   display: grid;
   row-gap: var(--dshm-catalog-row);
   column-gap: var(--dshm-catalog-col);
   align-items: stretch;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      max(
+        var(--dshm-card-min-width),
+        /* Cap at 3 columns: min track ≈ one third of the row. */
+        calc((100% - 2 * var(--dshm-catalog-col)) / 3)
+      ),
+      1fr
+    )
+  );
 }
 .catalogGrid > .discoverCard {
-  align-self: start;
+  align-self: stretch;
   height: auto;
+  min-height: 0;
   min-width: 0;
   margin: 0;
 }
@@ -919,9 +949,33 @@
   margin: -4px 0 8px;
 }
 .discoverCard {
-  gap: 12px;
+  gap: 10px;
 }
-/* Store row: icon beside two aligned rows — title+install, then meta+quiet tools. */
+/* Icon + title + favorite on one row; 3-line blurb below. */
+.discoverHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.discoverHead .nmRow {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+.discoverHead .storeQuiet {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+}
+.discoverHead .favoriteBtn {
+  height: 24px;
+  width: 24px;
+  justify-content: center;
+}
 .discoverBody {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
@@ -939,9 +993,15 @@
 }
 .discoverPurpose {
   margin: 0;
+  min-width: 0;
+  flex: 1;
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary, #5c6570);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .storeTitleRow,
 .storeMetaRow {
@@ -961,23 +1021,22 @@
   gap: 2px;
   flex-shrink: 0;
 }
+/* Favorites stay readable without hover — low emphasis, not invisible. */
 .storeQuiet .favoriteBtn,
 .storeQuiet .cardMore {
   color: var(--dsw-alias-label-tertiary, #8b93a1);
-  opacity: 0.55;
+  opacity: 0.85;
 }
 .storeQuiet .favoriteBtn:hover,
 .storeQuiet .cardMore:hover {
-  opacity: 0.9;
+  opacity: 1;
   color: var(--dsw-alias-label-secondary, #5c6570);
 }
 .storeQuiet .favoriteOn,
 .storeQuiet .favoriteOn:hover {
   color: var(--dsw-alias-brand-primary, #4f6ef7);
-  opacity: 0.7;
+  opacity: 1;
 }
-/* 3-line blurb by default. With a notice row above it, clamp to 2 so every
-   card keeps the same copy-block height. */
 .storeCopy {
   display: flex;
   flex-direction: column;
@@ -987,6 +1046,7 @@
 .storeBlurb {
   margin: 0;
   min-height: 60px;
+  height: 60px;
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary, #5c6570);
@@ -997,7 +1057,15 @@
 }
 .storeBlurbTight {
   min-height: 40px;
+  height: 40px;
   -webkit-line-clamp: 2;
+}
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
 }
 .storeInstall.storeInstall {
   min-width: 64px;
@@ -1140,10 +1208,11 @@
   background: var(--dsw-alias-bg-layer-2, #f3f4f6);
 }
 .discoverMark {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  font-size: 20px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 15px;
+  flex-shrink: 0;
 }
 .recentMark {
   width: 40px;
@@ -1187,7 +1256,7 @@
   box-sizing: border-box;
   flex: 0 0 auto;
   width: min(320px, calc((100% - (3 * var(--dshm-recent-gap))) / 3.25));
-  min-width: 220px;
+  min-width: var(--dshm-card-min-width);
 }
 /* #940: collapse clips in place (max-height + visibility, NOT display:none
    and NOT unmounting). visibility keeps the clipped tiles out of the tab
@@ -1196,19 +1265,11 @@
 .recentTile {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   height: auto;
   box-sizing: border-box;
   overflow: visible;
-  padding: 12px;
-  background: var(--dshm-tile-fill);
-  border: 0.5px solid var(--dshm-tile-stroke);
-  border-radius: var(--dshm-tile-radius);
   cursor: pointer;
-  transition:
-    background-image var(--dshm-tile-ease),
-    box-shadow var(--dshm-tile-ease),
-    transform var(--dshm-tile-ease);
 }
 .recentBody {
   display: flex;
@@ -1223,24 +1284,31 @@
   flex-direction: column;
   gap: 2px;
 }
-.recentTile .installBtn.installBtn {
+.recentTile .installBtn.installBtn,
+.recentTile .okState {
   height: 24px;
   min-height: 24px;
   padding: 0 8px;
+  flex-shrink: 0;
 }
 .recentName {
   min-width: 0;
 }
-/* One line for the name, two for the blurb. The name used to take the
-   second line and leave the blurb a single clipped row. */
-.recentTile .recentName .nm {
-  width: 100%;
+.recentTile .recentNameBtn {
+  width: auto;
+  max-width: 100%;
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.recentActionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .recentBottom {
   display: flex;
@@ -1252,16 +1320,17 @@
 .recentBottom > :last-child {
   flex-shrink: 0;
 }
+/* Wireframe: one-line purpose beside the install control. */
 .recentDesc {
   margin: 0;
-  min-height: 32px;
+  min-width: 0;
+  flex: 1;
   font-size: 12px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary, #8b93a1);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 .recentMeta {
   min-width: 0;
@@ -1276,6 +1345,43 @@
 .recentBottom .cardMore {
   padding: 0;
   flex-shrink: 0;
+}
+.recentHeadLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.recentHeadTrail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.browseAllLink {
+  flex-shrink: 0;
+}
+.recentNameRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.recentNameBtn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+.recentArrow {
+  min-width: 28px;
+  padding-inline: 4px;
 }
 .recentHead {
   display: flex;
@@ -1485,10 +1591,16 @@
   gap: 2px;
   min-width: 0;
 }
+.favoritesStaleList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
 .favoritesStaleBar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   flex-wrap: wrap;
   margin: 0 0 8px;
@@ -1499,10 +1611,6 @@
   color: var(--dsw-alias-state-warn-primary, #b45309);
   font-size: 12px;
   line-height: 18px;
-}
-.favoritesStaleBar {
-  flex-direction: column;
-  align-items: stretch;
 }
 .favoritesStaleRow {
   display: flex;
@@ -1535,6 +1643,7 @@
   border: 0.5px solid var(--dshm-tile-stroke);
   border-radius: var(--dshm-tile-radius);
   background: var(--dshm-tile-fill);
+  cursor: pointer;
   transition:
     border-color var(--dshm-tile-ease),
     box-shadow var(--dshm-tile-ease),
@@ -1555,7 +1664,7 @@
   border-radius: 0;
   background: var(--dsw-alias-bg-layer-2, #f3f4f6);
   color: var(--dsw-alias-label-secondary, #6b7280);
-  cursor: zoom-in;
+  cursor: pointer;
 }
 .themeCover img {
   display: block;
@@ -1578,7 +1687,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  cursor: default;
+  cursor: pointer;
   color: var(--dsw-alias-label-tertiary, #8b93a1);
   font-size: 12px;
   line-height: 18px;
@@ -1622,7 +1731,39 @@
 }
 .themeIdentity {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.themeTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+/* Bound the title so a long name ellipsizes instead of sliding under badges. */
+.themeTitleRow .nmButton {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.themeTitleRow .storeQuiet {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+}
+.themeTitleRow .favoriteBtn {
+  height: 24px;
+  width: 24px;
+  justify-content: center;
+}
+.themeCardHead > .depBadge,
+.themeCardHead > .themeStatus,
+.themeCardHead > .themeStatusMuted {
+  flex-shrink: 0;
 }
 .themeStatus,
 .themeStatusMuted {
@@ -1646,7 +1787,8 @@
 }
 .themeDescription {
   display: -webkit-box;
-  min-height: 36px;
+  min-height: 54px;
+  height: 54px;
   margin: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, #8b93a1);
@@ -2047,10 +2189,8 @@
     transform: none;
   }
 }
-/* align-self:start so a masonry card stays as tall as its own content.
-   Discover opts back into stretch (`.catalogGrid > .discoverCard`) and pins
-   the install row with margin-top:auto, so a short tile's leftover sits
-   above the footer and the buttons in a row line up. */
+/* Discover cards stretch to the row height (`.catalogGrid > .discoverCard`).
+   Other surfaces keep start alignment for variable content. */
 .card {
   background: var(--dshm-tile-fill);
   border: 0.5px solid var(--dshm-tile-stroke);
@@ -2071,6 +2211,7 @@
   gap: 12px;
   overflow: visible;
   box-shadow: var(--dshm-tile-shadow);
+  cursor: pointer;
 }
 /* Hover lifts the tile. Install stays outline until the pointer is on the
    button — filled means "this is what you press". Fenced to
@@ -5858,13 +5999,18 @@
 .installedTopRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
+  padding: 0 4px;
+}
+.installedTopRow > .tabSearch {
+  flex: 1 1 180px;
+  min-width: 140px;
 }
 .installedTopRow > .viewBar {
   margin-bottom: 0;
+  flex-shrink: 0;
 }
 .installedBatch {
   display: flex;
@@ -6293,7 +6439,8 @@
   color: var(--dsw-alias-state-error-primary, #d92d20);
 }
 
-/* Discover: rail when the market container is wide, chips otherwise. */
+/* Discover: JS mounts rail OR chips for the current width; CSS no longer
+   dual-hides both trees. Two-column grid only with data-category-mode=rail. */
 .discoverLayout {
   display: block;
   min-width: 0;
@@ -6302,7 +6449,7 @@
   min-width: 0;
 }
 .categoryRail {
-  display: none;
+  display: block;
 }
 .categoryChips {
   display: flex;
@@ -6375,17 +6522,6 @@
 .recentShow:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
   outline-offset: 1px;
-}
-.discoverFilters {
-  display: none;
-}
-.discoverFiltersOpen {
-  display: flex;
-}
-.discoverFilterToggle {
-  display: inline-flex;
-  height: 32px;
-  box-sizing: border-box;
 }
 .activeFilters {
   display: flex;
@@ -6518,11 +6654,13 @@
   overflow: visible;
   position: relative;
 }
-/* The install button sits in its own column, so the name stays one line and ellipsizes inside that column. */
+/* Title ellipsizes beside the icon; favorite stays on the right. */
 .discoverCard .nmRow {
+  display: flex;
   flex-wrap: nowrap;
   min-width: 0;
   align-items: center;
+  gap: 6px;
 }
 .discoverCard .nmButton {
   flex: 1 1 auto;
@@ -6539,6 +6677,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Narrow: search alone on the first row; AI + filter wrap below. */
 @container (max-width: 479px) {
   .discoverMain .tabSearchRow {
     align-items: stretch;
@@ -6547,26 +6686,12 @@
   .discoverMain .tabSearch {
     flex: 1 0 100%;
   }
-  .discoverMain .discoverFilters,
-  .discoverMain .discoverFiltersOpen {
-    margin-left: auto;
-  }
-}
-@container (min-width: 480px) {
-  .discoverFilterToggle {
-    display: none;
-  }
-  .discoverFilters {
-    display: flex;
-  }
-}
-@container (min-width: 640px) {
-  .catalogGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 @container (min-width: 760px) {
-  .discoverLayout {
+  /* Only when the rail is actually mounted. Chips-only trees must stay a
+     single column — otherwise the lone .discoverMain lands in the 120px
+     rail track and every card wraps one character wide. */
+  .discoverLayout[data-category-mode="rail"] {
     display: grid;
     grid-template-columns: var(--dshm-rail-width, 120px) minmax(0, 1fr);
     gap: var(--dshm-rail-gap, 8px);
@@ -6601,12 +6726,6 @@
     width: 0;
     height: 0;
   }
-  .categoryChips {
-    display: none;
-  }
-  .catalogGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .irow {
     flex-direction: row;
     align-items: center;
@@ -6619,26 +6738,15 @@
     border-top: 0;
   }
 }
-/* The store row needs a wide card. Three- and four-up squeezed the title against the install button. */
-@container (min-width: 1100px) {
-  .catalogGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container (min-width: 1480px) {
-  .catalogGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 @container (max-width: 420px) {
   .discoverBody {
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr);
   }
   .discoverMark {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    font-size: 18px;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 14px;
   }
 }
 @container (max-width: 479px) {

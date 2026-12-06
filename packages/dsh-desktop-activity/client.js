@@ -437,6 +437,17 @@ window.__ModuleLoader__.load({
       return null;
     }
 
+    /** Tray and other shell chrome ask the page to open settings.launcher. */
+    function listenDesktopOpenSettings() {
+      const onOpen = () => {
+        settingsGate.getSnapshot()?.open?.();
+      };
+      window.addEventListener("dsh-desktop-open-settings", onOpen);
+      return () => {
+        window.removeEventListener("dsh-desktop-open-settings", onOpen);
+      };
+    }
+
     function useActivityTip() {
       const timer = React.useRef(null);
       const visible = React.useRef(false);
@@ -1163,6 +1174,7 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, copy));
       ctx.effect(() => watchActivitySlotCrashes(ctx.slots), "dsh-desktop-activity: slot crash watch");
+      ctx.effect(() => listenDesktopOpenSettings(), "dsh-desktop-activity: open settings from shell");
       const t = ctx.locale.bind(NS);
       ctx.slots.inject("shell.activity", () =>
         ctx.slots.register(

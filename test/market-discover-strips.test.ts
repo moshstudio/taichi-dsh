@@ -99,6 +99,13 @@ describe('isRecommendedView', () => {
     expect(isRecommendedView(RECOMMENDED_CATEGORY, '  word  ', 'all')).toBe(false)
     expect(isRecommendedView(RECOMMENDED_CATEGORY, '', 'week')).toBe(false)
   })
+
+  it('leaves non-default sort and host-compat filters to the catalog', () => {
+    expect(isRecommendedView(RECOMMENDED_CATEGORY, '', 'all', 'stars', 'desc')).toBe(false)
+    expect(isRecommendedView(RECOMMENDED_CATEGORY, '', 'all', 'downloads', 'asc')).toBe(false)
+    expect(isRecommendedView(RECOMMENDED_CATEGORY, '', 'all', 'downloads', 'desc', true)).toBe(false)
+    expect(isRecommendedView(RECOMMENDED_CATEGORY, '', 'all', 'downloads', 'desc', false)).toBe(true)
+  })
 })
 
 describe('primaryCategoryId', () => {

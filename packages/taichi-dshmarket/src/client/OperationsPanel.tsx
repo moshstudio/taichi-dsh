@@ -288,7 +288,16 @@ export function OperationsPanel(props: OperationsPanelProps) {
   // own toggle is not undone by this closing first.
   useEffect(() => {
     if (!open) return undefined
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    const focusEntry = () => {
+      const entry = wrapRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')
+      entry?.focus()
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      // Return focus to the tab-row entry after the panel unmounts.
+      queueMicrotask(focusEntry)
+    }
     const onPointer = (event: MouseEvent) => {
       const wrap = wrapRef.current
       if (wrap !== null && !wrap.contains(event.target as Node)) setOpen(false)
@@ -313,10 +322,14 @@ export function OperationsPanel(props: OperationsPanelProps) {
     // another (#752).
     ? t('opWaitingAgents').replace('{0}', String(summary.blocked))
     : `${t('opInstalling')} ${String(summary.progressed)}/${String(summary.total)}`
+  // When installs are still moving AND decisions wait, say both — a color
+  // dot alone is easy to miss beside the progress count.
   const label = busy
-    ? batchLabel
+    ? (summary.attention > 0
+        ? `${batchLabel} · ${t('taskPending').replace('{0}', String(summary.attention))}`
+        : batchLabel)
     : summary.attention > 0
-      ? `${String(summary.attention)} ${t('opNeedsYou')}`
+      ? t('taskPending').replace('{0}', String(summary.attention))
       : showStartupRepairBadge ? `${t('opTitle')} · ${t('startupRepairBadge')}` : t('opTitle')
 
   // Always render inside .opWrap so the tab-row bottom margin is stable —

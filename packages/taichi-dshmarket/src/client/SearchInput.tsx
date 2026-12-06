@@ -1,41 +1,20 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './Market.module.css'
 import { IconSearchOutline16 } from './icons.ts'
-import { HostSwitch } from './optional-primitives.ts'
 import type { Translate } from './market-data.ts'
 
-export const SEARCH_DELAY_MS = 250
-
-/** Keep keystrokes out of the market's large render tree, not just its filter.
- * Only settled queries reach the parent. Explicit navigation remains immediate.
+/** A non-empty draft stays on screen until Search or Enter.
+ * Clearing the draft commits an empty query immediately, so a deleted
+ * search does not leave the previous filter in place. Blur does not search.
  *
  * The clear control lives in here rather than at the call sites (#524 by
- * @bulingbuling688, whose clear button reached the same four fields from
- * outside this component). Two things made the difference:
- *
- * - it has to clear the DRAFT, not the committed query. Between a keystroke
- *   and the 250ms commit, the text on screen and the parent's `value` are
- *   different strings; a button that only reset `value` would leave the old
- *   text visible until the effect below rewrote the draft, and would schedule
- *   its own debounce on the way out.
- * - the padding that keeps a long query off the button belongs to whoever
- *   renders the button. As a prop of the call sites it is a rule four rows
- *   have to remember and a fifth would forget.
+ * @bulingbuling688). It has to clear the draft, not only the committed
+ * query: between a keystroke and Search, those are different strings.
+ * The padding that keeps a long query off the button belongs to whoever
+ * renders the button.
  */
-/**
- * Optional AI mode (the Discover tab's search): a switch inside the field. In
- * AI mode typing does not filter; Enter hands the sentence to the user's own
- * model, so tokens are spent only when they ask.
- */
-export interface SearchAiMode {
-  on: boolean
-  toggle(): void
-  submit(query: string): void
-  placeholder: string
-}
-
-export function SearchInput({ value, onCommit, className, placeholder, resetToken, t, ai, aiPlacement = 'inside' }: {
+export function SearchInput({ value, onCommit, className, placeholder, resetToken, t }: {
   value: string
   onCommit: (value: string) => void
   className?: string
@@ -43,36 +22,16 @@ export function SearchInput({ value, onCommit, className, placeholder, resetToke
   /** Explicit navigation can repeat the already committed query. */
   resetToken?: number
   t: Translate
-  ai?: SearchAiMode
-  /** Discover parks the switch beside the field so a narrow query stays readable. */
-  aiPlacement?: 'inside' | 'beside'
 }) {
-  const aiOn = ai?.on === true
   const [draft, setDraft] = useState(value)
   const field = useRef<HTMLDivElement | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const composing = useRef(false)
-  const cancel = useCallback(() => {
-    if (timer.current !== null) clearTimeout(timer.current)
-    timer.current = null
-  }, [])
   const commit = (next: string) => {
-    cancel()
     onCommit(next)
-  }
-  const schedule = (next: string) => {
-    cancel()
-    if (composing.current || aiOn) return
-    if (next === '') commit(next)
-    else timer.current = setTimeout(() => commit(next), SEARCH_DELAY_MS)
   }
 
   /**
    * Clear what is on screen and what the parent filters by, now.
-   *
-   * `commit('')` also cancels a debounce that is already in flight — without
-   * that, clearing during the 250ms gap would let the old query land after
-   * the clear and re-filter the list the user just emptied.
    */
   const clear = () => {
     setDraft('')
@@ -84,47 +43,44 @@ export function SearchInput({ value, onCommit, className, placeholder, resetToke
     field.current?.querySelector('input')?.focus()
   }
 
+  const applyDraft = (next: string) => {
+    setDraft(next)
+    if (!composing.current && next === '') commit('')
+  }
+
   // A deep link/replacement action can change the query without typing.
   useLayoutEffect(() => {
-    cancel()
     setDraft(value)
-  }, [value, resetToken, cancel])
-  // Switching tabs/unmounting must not apply a stale query later.
-  useEffect(() => cancel, [cancel])
+  }, [value, resetToken])
 
-  const fieldClass = [css.searchField, className, ai !== undefined && aiPlacement === 'beside' ? css.searchFieldSplit : '']
-    .filter(Boolean)
-    .join(' ')
-  return <div ref={field} data-ai={ai !== undefined && aiPlacement === 'inside' ? '' : undefined} className={fieldClass}>
+  const submit = (raw: string) => {
+    if (composing.current) return
+    if (raw.trim() === '') commit('')
+    else commit(raw)
+  }
+  const applied = value.trim() !== ''
+  return <div ref={field} className={[css.searchField, className, css.searchFieldSplit].filter(Boolean).join(' ')}>
     <div className={css.searchBox}>
       <Input
         className={css.searchInput}
         icon={<IconSearchOutline16 size={14} />}
-        placeholder={aiOn ? ai!.placeholder : placeholder}
+        placeholder={placeholder}
         value={draft}
         // A plugin name is not prose: the browser's red squiggles under
         // `dsh-session-manager` are noise on a field that only ever takes names.
         spellCheck={false}
         onChange={event => {
-          const next = event.target.value
-          setDraft(next)
-          schedule(next)
+          applyDraft(event.target.value)
         }}
-        onCompositionStart={() => { composing.current = true; cancel() }}
+        onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={event => {
           composing.current = false
-          const next = event.currentTarget.value
-          setDraft(next)
-          schedule(next)
+          applyDraft(event.currentTarget.value)
         }}
         onKeyDown={event => {
           if (event.key === 'Enter' && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-            if (aiOn) ai!.submit(event.currentTarget.value)
-            else commit(event.currentTarget.value)
+            submit(event.currentTarget.value)
           }
-        }}
-        onBlur={event => {
-          if (!composing.current && !aiOn) commit(event.currentTarget.value)
         }}
       />
       {draft !== '' && (
@@ -133,10 +89,8 @@ export function SearchInput({ value, onCommit, className, placeholder, resetToke
           className={css.searchClear}
           aria-label={t('clearSearch')}
           // Keep focus in the field while the button is pressed. Otherwise the
-          // press blurs the input, onBlur commits the query that was still
-          // inside its 250ms wait, the list reflows (e.g. to "No plugins
-          // match"), the button moves, and the release lands elsewhere — so the
-          // clear never happens. Clearing should never apply the old query first.
+          // press blurs the input, the list reflows, the button moves, and the
+          // release lands elsewhere — so the clear never happens.
           onMouseDown={event => event.preventDefault()}
           onClick={clear}
         >
@@ -144,23 +98,17 @@ export function SearchInput({ value, onCommit, className, placeholder, resetToke
         </button>
       )}
     </div>
-    {ai !== undefined && (
-      <span className={aiPlacement === 'beside' ? `${css.aiGroup} ${css.aiGroupBeside}` : css.aiGroup} onMouseDown={event => event.preventDefault()}>
-        <span className={css.aiLabel}>{t('aiSearchLabel')}</span>
-        {(() => {
-          const toggleAi = (): void => {
-            // Leaving AI mode applies what is typed as an ordinary filter;
-            // entering it drops the filter so the list is not half-filtered.
-            if (aiOn) commit(draft)
-            else commit('')
-            ai.toggle()
-            field.current?.querySelector('input')?.focus()
-          }
-          return HostSwitch !== null
-            ? <HostSwitch checked={aiOn} onChange={toggleAi} label={t('aiSearchLabel')} />
-            : <button type="button" role="switch" aria-checked={aiOn} aria-label={t('aiSearchLabel')} className={aiOn ? `${css.switch} ${css.switchOn}` : css.switch} onClick={toggleAi}><span className={css.switchKnob} /></button>
-        })()}
-      </span>
-    )}
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={css.searchRowControl}
+      title={t('aiAskTitle')}
+      data-state={applied ? 'done' : 'idle'}
+      disabled={draft.trim() === ''}
+      // Keep the caret in the field. Search is this button or Enter, not blur.
+      onMouseDown={event => event.preventDefault()}
+      onClick={() => submit(draft)}
+    >{t('aiFindButton')}</Button>
   </div>
 }

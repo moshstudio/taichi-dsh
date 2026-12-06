@@ -2,11 +2,21 @@
  * The modals, panels and toasts the Market section opens on top of its tabs.
  */
 
+import { useEffect, useRef } from 'react'
 import { Button, Input, Modal, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './Market.module.css'
 import { IconCheckOutline16, IconChevronUpOutline14, IconWarningOutline16 } from './icons.ts'
 import { SearchInput } from './SearchInput.tsx'
-import { installCommandFor, isInstalled, localizeBilingual, looksTerminal, pluginCategories, pluginName } from './market-data.ts'
+import {
+  blockAliases,
+  installCommandFor,
+  isInstalled,
+  localizeBilingual,
+  looksTerminal,
+  matchInstalledName,
+  pluginCategories,
+  pluginName,
+} from './market-data.ts'
 import { RecoveryPanel } from './RecoveryPanel.tsx'
 import { CommentsModal } from './CommentsModal.tsx'
 import { OwnerAvatar, ScreenshotStrip } from './MarketImages.tsx'
@@ -22,6 +32,8 @@ import {
 import { ScreenshotLightbox } from './MarketLayout.tsx'
 import { sourceMigrationCopy } from './market-helpers.ts'
 import { UpdateNotesContent } from './MarketNotes.tsx'
+import { canSubmitInstall, resolveInstallPrimary } from './install-primary.ts'
+import { recordForUrl } from './operations.ts'
 import type { MarketStateCtx } from './market-state.tsx'
 import type { MarketSyncCtx } from './market-sync.ts'
 import type { MarketGroupsBackupCtx } from './market-groups-backup.ts'
@@ -34,12 +46,14 @@ type MarketDialogsCtx = { props: MarketSectionProps }
   & Pick<MarketStateCtx,
     'activations' | 'addPanel' | 'addQuery' | 'addSelected' | 'agentsConfirm' | 'backupBusy' |
     'blockError' | 'blockErrorDone' | 'blockNotice' | 'blockNoticeDone' | 'busyUrl' |
-    'catalogVersionTip' | 'cmdOpen' | 'commentsFor' | 'confirming' | 'data' | 'exportError' | 'repoHints' | 'repoIdentities' |
+    'catalogVersionTip' | 'cmdOpen' | 'commentsFor' | 'confirming' | 'data' | 'doneUrls' | 'envReady' |
+    'exportError' | 'repoHints' | 'repoIdentities' |
     'exportIncludeConfig' | 'exportOpen' | 'exportSelection' | 'exportState' | 'exportToastDone' |
-    'favoriteError' | 'favoriteErrorDone' | 'findingCompat' | 'gistBusy' | 'groups' |
+    'favoriteError' | 'favoriteErrorDone' | 'findingCompat' | 'gistBusy' | 'groups' | 'hotUrls' |
     'hostCompatHeld' | 'hostCompatHeldHours' | 'hostCompatWindowHours' | 'hostIncompatible' |
     'installed' | 'lang' | 'lightbox' | 'migrationConfirm' | 'notesFor' | 'notesState' |
-    'openLightbox' | 'pendingBackup' | 'profileName' | 'recovery' | 'recoveryBusy' | 'recoveryKeep' |
+    'openLightbox' | 'openOperations' | 'pendingBackup' | 'profileName' | 'records' | 'recovery' |
+    'recoveryBusy' | 'recoveryKeep' |
     'recoveryOpen' | 'removeConfirm' | 'removingName' | 'renamingGroup' | 'renamingValue' |
     'restoreBlocked' | 'restoreConfirm' | 'restoreConfirmOpen' | 'setAddPanel' | 'setAddQuery' |
     'setAddSelected' | 'setAgentsConfirm' | 'setCmdOpen' | 'setCommentsFor' | 'setCompatRetry' |
@@ -50,10 +64,10 @@ type MarketDialogsCtx = { props: MarketSectionProps }
     'setThemePick' | 'showTop' | 't' | 'themePanel' | 'themePick' | 'toggled' | 'toggledDone' |
     'uiLocale' | 'updateExemptError' | 'updateExemptErrorDone' | 'updateExemptNotice' |
     'updateExemptNoticeDone' | 'updateNotes' | 'updatingName'>
-  & Pick<MarketSyncCtx, 'catalogInstalled' | 'effectiveDisabledSet' | 'scrollToTop'>
-  & Pick<MarketInstallCtx, 'doInstall'>
+  & Pick<MarketSyncCtx, 'blockedNameSet' | 'catalogInstalled' | 'effectiveDisabledSet' | 'scrollToTop'>
+  & Pick<MarketInstallCtx, 'blockToggleName' | 'doInstall'>
   & Pick<MarketOperationsCtx,
-    'applyRecoveryChoice' | 'closeNotes' | 'doSourceMigration' | 'doUninstall' | 'doUpdate'>
+    'applyRecoveryChoice' | 'closeNotes' | 'doSourceMigration' | 'doUninstall' | 'doUpdate' | 'toggleBlock'>
   & Pick<MarketGroupsBackupCtx,
     'doAddSelectedMembers' | 'doRenameGroup' | 'doRestore' | 'exportAllSelected' | 'exportOptions' |
     'runGist' | 'specKind'>
@@ -65,14 +79,16 @@ export function MarketDialogs({ c }: { c: MarketDialogsCtx }) {
   const {
     activations, addPanel, addQuery, addSelected, agentsConfirm, applyGroupTheme,
     applyRecoveryChoice, backupBusy, blockError, blockErrorDone, blockNotice, blockNoticeDone,
-    busyUrl, capabilityDetail, catalogInstalled, catalogVersionTip, closeNotes, cmdOpen, commentsFor, confirming, data,
-    repoHints, repoIdentities,
+    blockToggleName, blockedNameSet, busyUrl, capabilityDetail, catalogInstalled, catalogVersionTip,
+    closeNotes, cmdOpen, commentsFor, confirming, data,
+    doneUrls, envReady, hotUrls, repoHints, repoIdentities,
     doAddSelectedMembers, doInstall, doRenameGroup, doRestore, doSourceMigration, doUninstall,
     doUpdate, effectiveDisabledSet, exportAllSelected, exportError, exportIncludeConfig, exportOpen,
     exportOptions, exportSelection, exportState, exportToastDone, favoriteError, favoriteErrorDone,
     findingCompat, gistBusy, groups, hostCompatHeld, hostCompatHeldHours, hostCompatWindowHours,
     hostIncompatible, installed, installedThemeNames, labelledCheckbox, lang, lightbox,
-    migrationConfirm, notesFor, notesState, openLightbox, pendingBackup, profileName, recovery,
+    migrationConfirm, notesFor, notesState, openLightbox, openOperations, pendingBackup, profileName,
+    records, recovery,
     recoveryBusy, recoveryKeep, recoveryOpen, removeConfirm, removingName, renamingGroup,
     renamingValue, replacementOf, restoreBlocked, restoreConfirm, restoreConfirmOpen, runGist,
     scrollToTop, setAddPanel, setAddQuery, setAddSelected, setAgentsConfirm, setCmdOpen,
@@ -80,13 +96,36 @@ export function MarketDialogs({ c }: { c: MarketDialogsCtx }) {
     setExportSelection, setHostIncompatible, setLightbox, setMigrationConfirm, setRecoveryKeep,
     setRecoveryOpen, setRemoveConfirm, setRenamingGroup, setRenamingValue, setRestoreBlocked,
     setRestoreConfirm, setRestoreConfirmOpen, setThemePanel, setThemePick, showTop, specKind, t,
-    themePanel, themePick, toggled, toggledDone, uiLocale, ungroupedNames, updateExemptError,
-    updateExemptErrorDone, updateExemptNotice, updateExemptNoticeDone, updateNotes, updatingName,
+    themePanel, themePick, toggleBlock, toggled, toggledDone, uiLocale, ungroupedNames,
+    updateExemptError, updateExemptErrorDone, updateExemptNotice, updateExemptNoticeDone,
+    updateNotes, updatingName,
   } = c
-  // The card title opens this same dialog as a detail view. For a plugin that
-  // is already installed it is only that: no "Install X?", no install button.
-  const confirmingInstalled = confirming !== null
-    && isInstalled(confirming, catalogInstalled, repoIdentities, data?.plugins, repoHints)
+  // Shared with browse cards — same primary action, no second rule set.
+  const confirmingPrimary = confirming === null
+    ? null
+    : resolveInstallPrimary({
+      installed: isInstalled(confirming, catalogInstalled, repoIdentities, data?.plugins, repoHints),
+      doneOrHot: doneUrls.includes(confirming.url) || hotUrls.includes(confirming.url),
+      url: confirming.url,
+      busyUrl,
+      envReady,
+      record: recordForUrl(records, confirming.url),
+    })
+  const confirmingInstalled = confirmingPrimary?.action === 'installed'
+  const confirmOpenerRef = useRef<HTMLElement | null>(null)
+  const closeConfirm = () => {
+    setConfirming(null)
+    const opener = confirmOpenerRef.current
+    confirmOpenerRef.current = null
+    if (opener !== null && typeof opener.focus === 'function' && document.contains(opener)) {
+      opener.focus()
+    }
+  }
+  useEffect(() => {
+    if (confirming === null) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement) confirmOpenerRef.current = active
+  }, [confirming])
   return (
     <>
       {showTop && (
@@ -244,84 +283,78 @@ export function MarketDialogs({ c }: { c: MarketDialogsCtx }) {
           open
           className={css.confirmModal}
           contentClassName={css.confirmContent}
-          onClose={() => setConfirming(null)}
-          title={confirmingInstalled ? pluginName(confirming.name, confirming.npm) : t('confirmTitle') + ' ' + pluginName(confirming.name, confirming.npm) + '?'}
+          onClose={closeConfirm}
+          title={pluginName(confirming.name, confirming.npm)}
           footer={(
             <>
-              {confirmingInstalled
-                ? <Button variant="ghost" onClick={() => setConfirming(null)}>{t('detailClose')}</Button>
-                : (
-                    <>
-                      <Button variant="ghost" onClick={() => setConfirming(null)}>{t('cancel')}</Button>
-                      <Button variant="primary" onClick={() => doInstall(confirming)}>{t('confirmInstall')}</Button>
-                    </>
-                  )}
+              {confirmingInstalled || confirmingPrimary === null
+                ? <Button variant="ghost" onClick={closeConfirm}>{t('detailClose')}</Button>
+                : confirmingPrimary.action === 'open-task'
+                  ? (
+                      <>
+                        <Button variant="ghost" onClick={closeConfirm}>{t('detailClose')}</Button>
+                        <Button
+                          variant="primary"
+                          onClick={() => { closeConfirm(); openOperations() }}
+                        >{t('viewTask')}</Button>
+                      </>
+                    )
+                  : confirmingPrimary.action === 'installing'
+                    ? <Button variant="ghost" onClick={closeConfirm}>{t('detailClose')}</Button>
+                    : (
+                        <>
+                          <Button variant="ghost" onClick={closeConfirm}>{t('cancel')}</Button>
+                          <Button
+                            variant="primary"
+                            disabled={!canSubmitInstall(confirmingPrimary)}
+                            onClick={() => doInstall(confirming)}
+                          >{t('confirmInstall')}</Button>
+                        </>
+                      )}
             </>
           )}
         >
-          {/* The detail dialog has to show at LEAST what the card already
-              does — owner, version, downloads, stars, published date, category —
-              a "detail" view that shows less than the summary it opened from
-              is backwards. The download number's meaning stays on the mark
-              (hover, focus, aria-label), not as a paragraph above the blurb
-              (#739). */}
           <div className={css.confirmBody}>
           <div className={css.byline}>
             <OwnerAvatar name={confirming.name} owner={confirming.owner || ''} icon={confirming.icon ?? undefined} />
-            <span className={css.owner} title={confirming.owner}>{confirming.owner}</span>
-            <CatalogVersionMark version={confirming.version} tip={catalogVersionTip} />
+            <span className={css.owner} title={confirming.owner}>{confirming.owner || t('unknownPublisher')}</span>
+            {confirming.version && (
+              <CatalogVersionMark version={confirming.version} tip={catalogVersionTip} />
+            )}
             <DownloadCount plugin={confirming} t={t} />
             <StarCount plugin={confirming} t={t} />
             {confirming.added && (
               <span className={css.star} title={t('published')}>{`· ${confirming.added}`}</span>
             )}
           </div>
-          {pluginCategories(confirming).length > 0 && (
-            <div className={css.confirmTags}>
-              {pluginCategories(confirming).map(category => (
-                <span key={category} className={css.tag}>
-                  {(data!.categories[category] && (data!.categories[category]![lang] || data!.categories[category]!.en)) || category}
-                </span>
-              ))}
-            </div>
-          )}
-          {/* The Modal primitive's own `description` prop is sized for a
-              one-line subtitle under the title — a full plugin description
-              rendered there read as an oversized heading, not body text
-              (reported on a real host). The card's .desc is tertiary and
-              clamped so a grid stays even; here the blurb is what the dialog
-              is for, so it takes body color and body size (#739). */}
           {(() => {
             const text = (confirming.description && (confirming.description[lang] || confirming.description.en)) || ''
             return text === '' ? null : <p className={css.confirmDesc}>{text}</p>
           })()}
-          <ScreenshotStrip plugin={confirming} onOpen={openLightbox} />
-          {/* A rule between "what it is" and the disclosures. Without it the
-              fold rows sat in the same block as the blurb (#739). */}
-          <div className={css.confirmFold}>
-          {capabilityDetail(confirming)}
-          <ConfirmFold
-            icon={<ConfirmTerminalIcon />}
-            title={t('cmdDetails')}
-            open={cmdOpen}
-            onToggle={() => setCmdOpen(o => !o)}
-          >
-            {(() => {
-              // #872: the catalog's command names the `web` profile, which is
-              // a different profile from the one this page is running in —
-              // and on a desktop profile the CLI refuses that name outright.
-              const shown = installCommandFor(confirming.install, profileName)
-              if (shown.unusable) return <div className={css.confirmCmd}><div className={css.cmd}>{t('cmdDesktopUnavailable')}</div></div>
-              if (shown.command === null) return null
-              return (
-                <div className={css.confirmCmd}>
-                  <div className={css.cmd}>{shown.command}</div>
-                  <ConfirmCopyButton text={shown.command} label={t('cmdCopy')} copiedLabel={t('cmdCopied')} />
-                </div>
-              )
-            })()}
-          </ConfirmFold>
-          </div>
+          {(() => {
+            const aliases = blockAliases(
+              confirming,
+              matchInstalledName(confirming, installed, repoIdentities, data?.plugins, repoHints),
+            )
+            const hidden = aliases.some(name => blockedNameSet.has(name))
+            return (
+              <div className={css.confirmActions}>
+                <button
+                  type="button"
+                  className={css.commentsLink}
+                  onClick={() => setCommentsFor(confirming)}
+                >{t('comments')}</button>
+                <a className={css.repoLink} href={confirming.url} target="_blank" rel="noreferrer">
+                  {t('repoLink')}
+                </a>
+                <button
+                  type="button"
+                  className={css.commentsLink}
+                  onClick={() => toggleBlock(blockToggleName(aliases))}
+                >{hidden ? t('blockRemove') : t('blockAdd')}</button>
+              </div>
+            )
+          })()}
           {(looksTerminal(confirming, lang) || confirming.deprecated === true) && (
             <div className={css.installCaution}>
               <p className={css.installCautionLabel}>{t('installCaution')}</p>
@@ -356,7 +389,41 @@ export function MarketDialogs({ c }: { c: MarketDialogsCtx }) {
               })()}
             </div>
           )}
-          <p className={css.confirmFineprint}>{t('confirmWarn')}</p>
+          <ScreenshotStrip plugin={confirming} onOpen={openLightbox} openLabel={t('lightboxOpen')} />
+          <div className={css.confirmFold}>
+          <ConfirmFold
+            icon={<ConfirmTerminalIcon />}
+            title={t('detailMoreInfo')}
+            open={cmdOpen}
+            onToggle={() => setCmdOpen(o => !o)}
+          >
+            {pluginCategories(confirming).length > 0 && (
+              <div className={css.confirmTags}>
+                {pluginCategories(confirming).map(category => (
+                  <span key={category} className={css.tag}>
+                    {(data!.categories[category] && (data!.categories[category]![lang] || data!.categories[category]!.en)) || category}
+                  </span>
+                ))}
+              </div>
+            )}
+            {capabilityDetail(confirming)}
+            {(() => {
+              // #872: the catalog's command names the `web` profile, which is
+              // a different profile from the one this page is running in —
+              // and on a desktop profile the CLI refuses that name outright.
+              const shown = installCommandFor(confirming.install, profileName)
+              if (shown.unusable) return <div className={css.confirmCmd}><div className={css.cmd}>{t('cmdDesktopUnavailable')}</div></div>
+              if (shown.command === null) return null
+              return (
+                <div className={css.confirmCmd}>
+                  <div className={css.cmd}>{shown.command}</div>
+                  <ConfirmCopyButton text={shown.command} label={t('cmdCopy')} copiedLabel={t('cmdCopied')} />
+                </div>
+              )
+            })()}
+            {!confirmingInstalled && <p className={css.confirmFineprint}>{t('confirmWarn')}</p>}
+          </ConfirmFold>
+          </div>
           </div>
         </Modal>
       )}

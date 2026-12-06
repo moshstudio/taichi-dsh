@@ -260,7 +260,7 @@ export function useMarketOperations(c: MarketOperationsIn) {
     const attempt = { recordId: updateRecordId, recovering: false }
     pendingUpdate.current = attempt
     setRecords(list => enqueue(list, { id: updateRecordId, kind: 'update', name, state: 'running', updateOptions }))
-    const catalogPlugin = data.plugins.find(p => p.name === name || p.npm === name)
+    const catalogPlugin = data?.plugins.find(p => p.name === name || p.npm === name)
     const signedPlugin = catalogPlugin === undefined ? undefined : getPrivateSignature(catalogPlugin.url)
     return fetch(api('/taichi-dsh-market/update'), {
       method: 'POST',

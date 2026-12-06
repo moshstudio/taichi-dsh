@@ -1,0 +1,27 @@
+{
+  // Emit-only project for the host/server sources. Client UI is bundled by
+  // tsdown; keep it out of this emit graph so lib/ stays Node-facing.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2024"
+    ],
+    "noEmit": false,
+    "outDir": "lib",
+    "rootDir": "src",
+    "declaration": true,
+    "declarationDir": "lib/types",
+    "rewriteRelativeImportExtensions": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "tests",
+    "lib",
+    "src/client"
+  ]
+}

@@ -70,17 +70,22 @@ export function UpdateNotificationsPanel({ snapshot, t, busy, onCheck, onEnabled
       {t('updateChecksLastSuccess').replace('{0}', new Date(snapshot.lastSuccessAt).toLocaleString())}
     </p>}
     {entries.length > 0 && <ul className={css.updateChecksList}>
-      {entries.map(([name, status]) => <li key={name}>
-        <div className={css.updateChecksPackage}>
-          <b>{name}</b>
-          <span>{status.version ?? status.current ?? '—'} → {status.eligibleVersion ?? status.latest}</span>
-          {status.kind === 'generation' && <span>{t('hostUpdateHint')}</span>}
-        </div>
-        {status.kind === 'generation'
-          ? onOpenHost !== undefined && <Button variant="ghost" size="sm" onClick={() => onOpenHost(name)}>{t('updateChecksOpenHost')}</Button>
-          : <Button variant="ghost" size="sm" disabled={busy || snapshot.disabled.includes(name)}
-              onClick={() => onUpdate(name)}>{t(status.restoreRequired ? 'restoreOnline' : 'update')}</Button>}
-      </li>)}
+      {entries.map(([name, status]) => {
+        if (status === undefined) return null
+        return (
+          <li key={name}>
+            <div className={css.updateChecksPackage}>
+              <b>{name}</b>
+              <span>{status.version ?? status.current ?? '—'} → {status.eligibleVersion ?? status.latest}</span>
+              {status.kind === 'generation' && <span>{t('hostUpdateHint')}</span>}
+            </div>
+            {status.kind === 'generation'
+              ? onOpenHost !== undefined && <Button variant="ghost" size="sm" onClick={() => onOpenHost(name)}>{t('updateChecksOpenHost')}</Button>
+              : <Button variant="ghost" size="sm" disabled={busy || snapshot.disabled.includes(name)}
+                  onClick={() => onUpdate(name)}>{t(status.restoreRequired ? 'restoreOnline' : 'update')}</Button>}
+          </li>
+        )
+      })}
     </ul>}
   </details>
 }

@@ -533,26 +533,38 @@ export function Diagnostics(props: { t: Translate }) {
       <div className={css.diagSummary}>
         <span className={summary.ok ? css.okState : css.err}>
           <StateDot state={summary.ok ? 'done' : 'error'} size={8} />
-          {summary.ok ? (anyIssue ? t('checkIssues') : t('diagOkAll')) : t('checkIssues')}
+          {summary.ok && !anyIssue ? t('diagHealthy') : summary.ok ? t('checkIssues') : t('checkIssues')}
         </span>
-        <span className={css.diagSummaryItem} title={t('checkDuplicates')}>
-          <StateDot state="error" size={8} />{t('catConflict')}: {catConflict}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkPeerRisk')}>
-          <StateDot state="error" size={8} />{t('catRisk')}: {catRisk}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkPeerWarning')}>
-          <StateDot state="warning" size={8} />{t('catWarn')}: {catWarn}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkPeerInfoTier')}>
-          <StateDot state="ongoing" size={8} />{t('catInfo')}: {catInfo}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkMultiVersion')}>
-          <StateDot state="warning" size={8} />{t('checkMultiVersion')}: {catMulti}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkOrderTip')}>
-          <StateDot state="warning" size={8} />{t('catOrder')}: {catOrder}
-        </span>
+        {catConflict > 0 && (
+          <span className={css.diagSummaryItem} title={t('checkDuplicates')}>
+            <StateDot state="error" size={8} />{t('catConflict')}: {catConflict}
+          </span>
+        )}
+        {catRisk > 0 && (
+          <span className={css.diagSummaryItem} title={t('checkPeerRisk')}>
+            <StateDot state="error" size={8} />{t('catRisk')}: {catRisk}
+          </span>
+        )}
+        {catWarn > 0 && (
+          <span className={css.diagSummaryItem} title={t('checkPeerWarning')}>
+            <StateDot state="warning" size={8} />{t('catWarn')}: {catWarn}
+          </span>
+        )}
+        {catInfo > 0 && (
+          <span className={css.diagSummaryItem} title={t('checkPeerInfoTier')}>
+            <StateDot state="ongoing" size={8} />{t('catInfo')}: {catInfo}
+          </span>
+        )}
+        {catMulti > 0 && (
+          <span className={css.diagSummaryItem} title={t('checkMultiVersion')}>
+            <StateDot state="warning" size={8} />{t('checkMultiVersion')}: {catMulti}
+          </span>
+        )}
+        {catOrder > 0 && (
+          <span className={css.diagSummaryItem} title={t('checkOrderTip')}>
+            <StateDot state="warning" size={8} />{t('catOrder')}: {catOrder}
+          </span>
+        )}
         <span className={css.grow} />
         {hasHardIssues && (
           <Button variant="outline" size="sm" onClick={startAgentFix} title={t('aiFixHint')}>
@@ -687,9 +699,12 @@ export function Diagnostics(props: { t: Translate }) {
         title={t('checkPeerRisk')}
         count={peerRisk.length}
         empty={t('checkPeerRiskEmpty')}
-        overview={peerRisk.length > 0
-          ? `${peerRisk[0].plugin} → ${peerRisk[0].name}@${peerRisk[0].range}（${t('checkResolved')}: ${peerRisk[0].resolved ?? '—'}）`
-          : undefined}
+        overview={(() => {
+          const first = peerRisk[0]
+          return first === undefined
+            ? undefined
+            : `${first.plugin} → ${first.name}@${first.range}（${t('checkResolved')}: ${first.resolved ?? '—'}）`
+        })()}
       >
         <div className={css.diagList}>
           {peerRisk.map((peer, i) => (
@@ -708,9 +723,12 @@ export function Diagnostics(props: { t: Translate }) {
         title={t('checkPeerWarning')}
         count={peerWarning.length}
         empty={t('checkPeerWarningEmpty')}
-        overview={peerWarning.length > 0
-          ? `${peerWarning[0].plugin} → ${peerWarning[0].name}@${peerWarning[0].range}（${peerWarningLabel(peerWarning[0], t)}）`
-          : undefined}
+        overview={(() => {
+          const first = peerWarning[0]
+          return first === undefined
+            ? undefined
+            : `${first.plugin} → ${first.name}@${first.range}（${peerWarningLabel(first, t)}）`
+        })()}
       >
         <div className={css.diagList}>
           {peerWarning.map((peer, i) => (
@@ -730,9 +748,12 @@ export function Diagnostics(props: { t: Translate }) {
         count={peerInfo.length}
         empty={t('checkPeerInfoTierEmpty')}
         problem={false}
-        overview={peerInfo.length > 0
-          ? `${peerInfo[0].plugin} → ${peerInfo[0].name}@${peerInfo[0].range}`
-          : undefined}
+        overview={(() => {
+          const first = peerInfo[0]
+          return first === undefined
+            ? undefined
+            : `${first.plugin} → ${first.name}@${first.range}`
+        })()}
       >
         <div className={css.diagList}>
           {peerInfo.map((peer, i) => (
@@ -754,9 +775,12 @@ export function Diagnostics(props: { t: Translate }) {
         count={peerSatisfied.length}
         empty={t('checkPeerSatisfiedEmpty')}
         problem={false}
-        overview={peerSatisfied.length > 0
-          ? `${peerSatisfied[0].plugin} → ${peerSatisfied[0].name}@${peerSatisfied[0].range}`
-          : undefined}
+        overview={(() => {
+          const first = peerSatisfied[0]
+          return first === undefined
+            ? undefined
+            : `${first.plugin} → ${first.name}@${first.range}`
+        })()}
       >
         <div className={css.diagList}>
           {peerSatisfied.map((peer, i) => (

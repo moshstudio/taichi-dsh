@@ -22,7 +22,7 @@ import {
 } from './market-data.ts'
 import css from './Market.module.css'
 import { DiscoveryScan } from './discovery-scan.ts'
-import { IconLoadingOutline16, IconSearchOutline16, IconSparkle16 } from './icons.ts'
+import { IconLoadingOutline16, IconSparkle16 } from './icons.ts'
 
 /**
  * Release-body markdown, reduced to what a reading dialog needs: headings,
@@ -160,7 +160,12 @@ export function OwnerAvatar({ name, owner, icon, className }: { name: string; ow
  * repo README. Requests start only once the dialog opens; failures — no
  * README, no images, broken links — degrade to rendering nothing at all.
  */
-export function ScreenshotStrip({ plugin, onOpen }: { plugin: RegistryPlugin; onOpen: (shots: string[], index: number) => void }) {
+export function ScreenshotStrip({ plugin, onOpen, openLabel }: {
+  plugin: RegistryPlugin
+  onOpen: (shots: string[], index: number) => void
+  /** Accessible name for each thumbnail control (e.g. "打开预览"). */
+  openLabel: string
+}) {
   const [shots, setShots] = useState<string[]>([])
   const [broken, setBroken] = useState<string[]>([])
   useEffect(() => {
@@ -175,17 +180,23 @@ export function ScreenshotStrip({ plugin, onOpen }: { plugin: RegistryPlugin; on
   return (
     <div className={css.shots}>
       {visible.map((src, i) => (
-        <img
+        <button
           key={src}
-          className={css.shot}
-          src={thumbUrl(src, 300)}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
+          type="button"
+          className={css.shotBtn}
+          aria-label={`${openLabel} ${String(i + 1)}`}
           onClick={() => onOpen(visible, i)}
-          onError={() => setBroken(prev => prev.includes(src) ? prev : prev.concat(src))}
-        />
+        >
+          <img
+            className={css.shot}
+            src={thumbUrl(src, 300)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setBroken(prev => prev.includes(src) ? prev : prev.concat(src))}
+          />
+        </button>
       ))}
     </div>
   )
@@ -429,7 +440,7 @@ export function ThemeCover({ plugin, onOpen, t }: {
     shots: cachedFallback ?? [],
   })
   const [broken, setBroken] = useState<string[]>([])
-  const [setCoverRef, near] = useNearViewport<HTMLButtonElement>(THEME_COVER_ROOT_MARGIN)
+  const [setCoverRef, near] = useNearViewport<HTMLElement>(THEME_COVER_ROOT_MARGIN)
   useEffect(() => {
     setBroken([])
     if (curated.length > 0) {
@@ -455,19 +466,18 @@ export function ThemeCover({ plugin, onOpen, t }: {
   const name = pluginName(plugin.name, plugin.npm)
 
   if (visible.length === 0) {
+    // Not a button: the theme card owns the click → detail dialog.
     return (
-      <button
+      <div
         ref={setCoverRef}
-        type="button"
         className={`${css.themeCover} ${css.themeCoverEmpty}`}
-        aria-label={`${name}: ${fallback.loading ? t('themePreviewLoading') : t('themePreviewMissing')}`}
-        disabled
+        aria-hidden="true"
       >
         {fallback.loading
           ? <span className={css.spin}><IconLoadingOutline16 size={20} /></span>
           : <IconSparkle16 size={20} />}
         <span>{fallback.loading ? t('themePreviewLoading') : t('themePreviewMissing')}</span>
-      </button>
+      </div>
     )
   }
 
@@ -477,7 +487,7 @@ export function ThemeCover({ plugin, onOpen, t }: {
       ref={setCoverRef}
       type="button"
       className={css.themeCover}
-      aria-label={`${t('themePreview')} ${name}`}
+      aria-label={`${name}`}
       onClick={() => onOpen(visible, 0)}
     >
       <img
@@ -489,10 +499,6 @@ export function ThemeCover({ plugin, onOpen, t }: {
         referrerPolicy="no-referrer"
         onError={() => setBroken(prev => prev.includes(src) ? prev : prev.concat(src))}
       />
-      <span className={css.themePreviewAction}>
-        <IconSearchOutline16 size={14} />
-        {t('themePreview')}
-      </span>
       {visible.length > 1 && (
         <span className={css.themePreviewCount}>
           {t('themePreviewCount').replace('{0}', String(visible.length))}

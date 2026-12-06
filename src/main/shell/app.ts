@@ -18,7 +18,8 @@ import { RepairSessionStore } from '../recovery/repair-agent-sessions'
 import { LanMobileBridge } from '../mobile/lan-mobile-bridge'
 import { createFilePairingPinStore, pairingPinStorePath } from '../mobile/pairing-pin-store'
 import { ensureSafeModeProfile, SAFE_MODE_PROFILE } from '../recovery/safe-mode-profile'
-import { checkForUpdates, getUpdateStatus, registerUpdateHandlers, setDesktopUpdateOrigin, startUpdateManager } from '../update/update-manager'
+import { checkForUpdates, getUpdateStatus, onUpdateStatusChanged, registerUpdateHandlers, setDesktopUpdateOrigin, startUpdateManager } from '../update/update-manager'
+import { buildWindowsTrayMenuTemplate } from './windows-tray-menu'
 import { aboutDetail, bundledHarnessVersion, withPublishedHarnessVersion } from '../version-info'
 import {
   resolveHarnessLocale,
@@ -36,7 +37,6 @@ import { desktopLocale as matchDesktopLocale, desktopLanguageState, effectiveNat
 import { updateText } from '../../shared/desktop-update-messages'
 import { desktopDailyText } from '../../shared/desktop-daily-messages'
 import { applyProductDisplayName, productDisplayName } from '../../shared/product-name'
-import { desktopMenuMessages } from './menu-messages'
 import { usesDesktopCaption, type DesktopMenuCommand } from '../../shared/desktop-menu'
 import {
   DESKTOP_WINDOW_CONTROL_CHANNEL,
@@ -683,6 +683,23 @@ async function main(): Promise<void> {
     window.show()
     window.focus()
   }
+  const reloadMainWindowUi = (): void => {
+    showMainWindow()
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return
+    window.webContents.reload()
+  }
+  const quitAndRestartApp = (): void => {
+    app.relaunch({ args: clearNativeLocaleAttempt(process.argv).slice(1) })
+    app.quit()
+  }
+  const openDesktopSettings = (): void => {
+    showMainWindow()
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return
+    // Runs in the page world so the activity rail can open settings.launcher.
+    void window.webContents.executeJavaScript(
+      "window.dispatchEvent(new Event('dsh-desktop-open-settings'))"
+    ).catch((error: unknown) => { console.error(error) })
+  }
   const refreshWindowsTray = (): void => {
     if (process.platform !== 'win32') return
     const icon = windowsTrayIcon()
@@ -694,13 +711,25 @@ async function main(): Promise<void> {
       windowsTray.setImage(icon)
     }
     windowsTray.setToolTip(currentProductTitle())
-    windowsTray.setContextMenu(Menu.buildFromTemplate([
-      { label: applyProductDisplayName(desktopDailyText(menuLocale, 'trayShow'), menuLocale, app.name), click: showMainWindow },
-      { type: 'separator' },
-      { label: desktopMenuMessages(menuLocale).exit, click: () => { app.quit() } }
-    ]))
+    windowsTray.setContextMenu(Menu.buildFromTemplate(buildWindowsTrayMenuTemplate(
+      menuLocale,
+      applyProductDisplayName(desktopDailyText(menuLocale, 'trayShow'), menuLocale, app.name),
+      getUpdateStatus(),
+      {
+        show: showMainWindow,
+        reloadUi: reloadMainWindowUi,
+        quitAndRestart: quitAndRestartApp,
+        openSettings: openDesktopSettings,
+        checkForUpdates: () => {
+          showMainWindow()
+          void checkForUpdates(true).catch((error: unknown) => { console.error(error) })
+        },
+        quit: () => { app.quit() }
+      }
+    )))
   }
   refreshWindowsTray()
+  onUpdateStatusChanged(refreshWindowsTray)
   let flushOnClose = (): void => {}
   attachBackgroundClose(window, {
     platform: process.platform,

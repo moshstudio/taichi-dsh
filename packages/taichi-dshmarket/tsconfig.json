@@ -1,32 +1,33 @@
 {
+  // IDE + whole-package typecheck entry. src/client used to be excluded from
+  // the only tsconfig.json, so the language service treated those files as an
+  // inferred project (missing globals.d.ts / CSS modules) and surfaced false
+  // errors. Build emit lives in tsconfig.build.json; client-strict check in
+  // tsconfig.client.json.
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
-      "ES2024"
+      "ES2024",
+      "DOM",
+      "DOM.Iterable"
     ],
     "module": "esnext",
     "moduleResolution": "bundler",
-    // tsdown bundles src/client with this setting. That directory is excluded
-    // from this tsc project; tsconfig.client.json typechecks it.
     "jsx": "react-jsx",
-    "outDir": "lib",
-    "rootDir": "src",
-    "declaration": true,
-    "declarationDir": "lib/types",
+    "noEmit": true,
     "allowImportingTsExtensions": true,
-    "rewriteRelativeImportExtensions": true,
     "types": [
       "node"
     ],
     "strict": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": false
   },
   "include": [
     "src"
   ],
   "exclude": [
     "tests",
-    "lib",
-    "src/client"
+    "lib"
   ]
 }

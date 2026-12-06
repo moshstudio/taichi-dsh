@@ -18,6 +18,7 @@ import type { FiberState } from '@deepseek-ai/cordis'
 import { load as loadYaml } from 'js-yaml'
 import { packageFileFromRegistry } from './catalog-npm.ts'
 import { aiRecommend, aiSearch, FindPluginError, resultFor, setUserPluginsReader, setUsesMyPlugins, usesMyPlugins } from './find-plugin.ts'
+import { loadMarketCatalog } from './market-catalog.ts'
 import { forgetCatalog, loadRegistry, pluginCategories, type Registry, type RegistryPlugin } from './registry.ts'
 import { settingsNamespaceState } from './settings.ts'
 import {
@@ -104,6 +105,17 @@ export type { LoaderEntry } from './themes.ts'
 export type { UpdateStatus } from './updates.ts'
 
 const DISCOVERY_RETRY_MS = 30_000
+
+/** Abort the model call when the browser drops the response before it is sent. */
+function requestCloseSignal(request: IncomingMessage, response: ServerResponse): AbortSignal {
+  const controller = new AbortController()
+  const abort = () => {
+    if (!response.writableFinished) controller.abort()
+  }
+  request.on('aborted', abort)
+  response.on('close', abort)
+  return controller.signal
+}
 
 type DiscoveryVerdict = HostCompatibility & { retryAfterMs?: number; catalogChanged?: true }
 type DiscoveryPlugin = RegistryPlugin & { compatibilityRevision?: string }
@@ -4244,7 +4256,7 @@ export function mountMarketRoutes(
           return
         }
         try {
-          sendJson(response, 200, { result: await aiSearch(query, () => loadRegistry()) })
+          sendJson(response, 200, { result: await aiSearch(query, () => loadMarketCatalog(), requestCloseSignal(request, response)) })
         } catch (error) {
           if (error instanceof FindPluginError) {
             sendJson(response, error.code === 'no-model' ? 409 : 502, { code: error.code, error: error.message })
@@ -4312,7 +4324,7 @@ export function mountMarketRoutes(
             favorites: readMarketState(activeProfileDir).favorites ?? [],
             exclude,
             preferZh: body?.lang !== 'en' && body?.lang !== 'ja',
-          }, () => loadRegistry())
+          }, () => loadMarketCatalog(), requestCloseSignal(request, response))
           sendJson(response, 200, { result })
         } catch (error) {
           if (error instanceof FindPluginError) {

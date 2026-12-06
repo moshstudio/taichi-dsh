@@ -27,9 +27,26 @@ export function catalogCategory(category: string): string {
   return category === RECOMMENDED_CATEGORY ? 'all' : category
 }
 
-/** The recommendation groups use their own ranking, independent of catalog sort. */
-export function isRecommendedView(category: string, query: string, timeRange: string): boolean {
-  return category === RECOMMENDED_CATEGORY && query.trim() === '' && timeRange === 'all'
+/**
+ * Recommendation strips only when the user is on the Recommend place with
+ * no catalog query and no active catalog filters. Time range, non-default
+ * sort, or host-compat filtering must leave the strips for the catalog —
+ * otherwise controls look applied while the body stays on teasers.
+ */
+export function isRecommendedView(
+  category: string,
+  query: string,
+  timeRange: string,
+  sortField: string = 'downloads',
+  sortDir: string = 'desc',
+  compatibleWithHost = false,
+): boolean {
+  return category === RECOMMENDED_CATEGORY
+    && query.trim() === ''
+    && timeRange === 'all'
+    && sortField === 'downloads'
+    && sortDir === 'desc'
+    && !compatibleWithHost
 }
 
 /** The fields the recommend-install filter reads. Catalog entries satisfy this. */
