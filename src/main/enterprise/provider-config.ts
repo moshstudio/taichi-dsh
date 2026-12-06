@@ -59,6 +59,17 @@ export function ensureTaichiProvider(text: string, spec: TaichiProviderSpec): { 
     api: 'openai-completions',
     apiKeyEnv: ACCOUNT_ACCESS_ENV,
     baseURL: spec.baseURL,
+    // Gap between chunks, not the whole turn. A busy upstream or a long prompt
+    // may sit well over a minute between tokens; cutting that off used to make
+    // the agent loop send the same prompt again.
+    streamIdleTimeoutMs: 300_000,
+    // The gateway already fails over before any visible token. A second Desktop
+    // attempt would send the prompt again while the first upstream may still be generating.
+    retryPolicy: {
+      mode: 'normal',
+      maxRetries: 0,
+      retryableCodes: ['TIMEOUT', 'TRANSPORT', 'SERVER', 'RATE_LIMIT', 'EMPTY_RESPONSE']
+    },
     // One provider-level default, the field pi-ai copies into defaultEffort.
     // Omitted unless every model can accept it, so a mixed or older listing keeps the previous shape.
     ...(reasoning ? { reasoning } : {}),

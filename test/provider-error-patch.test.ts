@@ -27,6 +27,9 @@ describe('provider error classification patches', () => {
     expect(piAiPatch.indexOf('isQuotaExceededError(message)')).toBeLessThan(
       piAiPatch.lastIndexOf('\\b401\\b')
     )
+    expect(piAiPatch).toContain('dsh.chat.latency')
+    expect(piAiPatch).toContain('host.firstChunk')
+    expect(piAiPatch).toContain('DSH_CHAT_LATENCY')
   })
 
   it('surfaces quota and forbidden failures in both client surfaces', async () => {

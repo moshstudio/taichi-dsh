@@ -71,7 +71,7 @@ export class GatewayClient {
   }
 
   models(accessToken: string): Promise<GatewayResult> {
-    return this.send('/v1/models', { method: 'GET', token: accessToken })
+    return this.send('/v1/catalog/models', { method: 'GET', token: accessToken })
   }
 
   imageModels(accessToken: string): Promise<GatewayResult> {

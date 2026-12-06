@@ -276,6 +276,8 @@ describe('builtin account gateway', () => {
       models: [{ id: 'demo-chat', name: 'demo-chat', contextWindow: 200_000, maxTokens: 8192 }]
     })
     expect(merged.text).toContain('apiKeyEnv: TAICHI_GATEWAY_ACCESS_TOKEN')
+    expect(merged.text).toContain('streamIdleTimeoutMs: 300000')
+    expect(merged.text).toContain('maxRetries: 0')
     expect(merged.text).toContain(ACCOUNT_ACCESS_ENV)
     expect(merged.text).toContain('baseURL: https://example.test/v1')
     expect(merged.text).toContain('baseURL: https://gateway.test/v1')

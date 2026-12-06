@@ -36,7 +36,7 @@ describe('gateway request deadline', () => {
       const address = server.address()
       if (!address || typeof address === 'string') throw new Error('Missing server address')
       const client = new GatewayClient(`http://127.0.0.1:${address.port}`, fetch, 100)
-      await expect(client.models('access')).rejects.toThrow(/GET \/v1\/models timed out/u)
+      await expect(client.models('access')).rejects.toThrow(/GET \/v1\/catalog\/models timed out/u)
     } finally {
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
@@ -198,7 +198,7 @@ describe('account profile partial failures', () => {
       if (url.endsWith('/login')) return Response.json({ accessToken: 'access', refreshToken: 'refresh' })
       if (url.endsWith('/v1/images/models')) return Response.json({ error: 'offline' }, { status: 503 })
       if (url.endsWith('/v1/videos/models')) return Response.json({ data: [] })
-      if (url.endsWith('/v1/models')) return Response.json({ data: [listed('demo')] })
+      if (url.endsWith('/v1/catalog/models')) return Response.json({ data: [listed('demo')] })
       return Response.json({ balance: 4 })
     }
     const account = new DesktopAccountService({
