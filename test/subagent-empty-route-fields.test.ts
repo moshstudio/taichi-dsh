@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm/brand'
 import {
   hasDelegationModelRequest,
   normalizeDelegationModelRequest,
@@ -24,7 +25,11 @@ describe('subagent empty route fields', () => {
       reasoning_effort: '',
     })).toBe(false)
 
-    const parent = { provider: 'taichi', model: 'gpt-6.2-sol', reasoningEffort: 'medium' }
+    const parent = {
+      provider: 'taichi',
+      model: 'gpt-6.2-sol',
+      reasoningEffort: ReasoningEffortId('medium'),
+    }
     expect(requestedAgentOptions(undefined, {
       provider: '',
       model: '',

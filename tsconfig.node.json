@@ -2,7 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "types": ["node", "electron-vite/node", "vitest/globals"],
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
     "electron.vite.config.ts",
@@ -25,6 +26,7 @@
     "test/market-perf-guards.test.ts",
     "test/market-store-surface.test.ts",
     "test/market-install-primary.test.ts",
+    "test/market-search.test.ts",
     "test/taichi-region-probe.test.ts",
     "test/taichi-image-gateway.test.ts",
     "test/taichi-web-providers.test.ts",
