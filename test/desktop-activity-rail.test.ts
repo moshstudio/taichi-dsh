@@ -62,7 +62,9 @@ async function loadRail() {
   globalThis.window = {
     __ModuleLoader__: {
       load: (value: typeof definition) => { definition = value }
-    }
+    },
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
   } as unknown as Window & typeof globalThis
   const clientHref = '../packages/dsh-desktop-activity/client.js'
   await import(clientHref)
