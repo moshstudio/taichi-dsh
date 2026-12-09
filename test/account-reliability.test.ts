@@ -152,6 +152,49 @@ describe('account profile partial failures', () => {
     })
   })
 
+  it('asks for a Harness restart only when refresh changes the running model list', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-account-refresh-restart-'))
+    directories.push(home)
+    const profileDir = join(home, 'profile')
+    let modelId = 'demo'
+    let ready = false
+    const fetchImpl: typeof fetch = async input => {
+      const url = String(input)
+      if (url.endsWith('/login')) return Response.json({ accessToken: 'access', refreshToken: 'refresh' })
+      if (url.endsWith('/models')) return Response.json({ data: [listed(modelId)] })
+      return Response.json({ balance: 3 })
+    }
+    const account = new DesktopAccountService({
+      gatewayUrl: 'https://gateway.test',
+      sessionFile: join(home, 'session.json'),
+      profileDir,
+      secretBox: box,
+      hostReady: () => ready,
+      fetchImpl
+    })
+    await expect(account.login('owner@example.com', 'password')).resolves.toMatchObject({
+      signedIn: true,
+      needsRestart: false,
+      models: [{ id: 'demo', name: 'demo' }]
+    })
+    expect(await readFile(join(profileDir, 'cordis.patch.yml'), 'utf8')).toContain('demo')
+
+    ready = true
+    await expect(account.refresh()).resolves.toMatchObject({
+      signedIn: true,
+      needsRestart: false,
+      models: [{ id: 'demo', name: 'demo' }]
+    })
+
+    modelId = 'fresh'
+    await expect(account.refresh()).resolves.toMatchObject({
+      signedIn: true,
+      needsRestart: true,
+      models: [{ id: 'fresh', name: 'fresh' }]
+    })
+    expect(await readFile(join(profileDir, 'cordis.patch.yml'), 'utf8')).toContain('fresh')
+  })
+
   it.each([
     ['today', () => new Date().toISOString(), true],
     ['an earlier day', () => '2020-01-01T00:00:00.000Z', false]

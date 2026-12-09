@@ -903,6 +903,46 @@ describe('desktop account page', () => {
     expect(refresh).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the account dialog open and asks to restart when refreshed models need Harness', async () => {
+    const events: Array<{ type: string, detail?: { source?: string, restartRequired?: boolean } }> = []
+    loaded.window.CustomEvent = class CustomEvent {
+      type: string
+      detail?: { source?: string, restartRequired?: boolean }
+      constructor(type: string, init?: { detail?: { source?: string, restartRequired?: boolean } }) {
+        this.type = type
+        this.detail = init?.detail
+      }
+    } as unknown as typeof CustomEvent
+    loaded.window.dispatchEvent = ((event: Event) => {
+      events.push(event as unknown as { type: string, detail?: { source?: string, restartRequired?: boolean } })
+      return true
+    }) as typeof window.dispatchEvent
+    const refresh = vi.fn(async () => emptyStatus({
+      signedIn: true,
+      email: 'owner@example.com',
+      needsRestart: true,
+      models: [{ id: 'fresh', name: 'Fresh' }]
+    }))
+    const { view, rerender } = mountAccount(api({
+      status: async () => emptyStatus({
+        signedIn: true,
+        email: 'owner@example.com',
+        models: [{ id: 'cached', name: 'Cached' }]
+      }),
+      refresh
+    }))
+    loaded.plugin.openAccountDialog()
+    for (const effect of view.effects) effect()
+    await flush()
+    layout.selectPanel('desktop-account')
+    for (const effect of rerender().effects) effect()
+    await flush()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(events).toEqual([{ type: 'dsh-desktop-restart-required', detail: { source: 'account', restartRequired: true } }])
+    expect(loaded.plugin.accountDialogOpen()).toBe(true)
+    expect(nodes(rerender().tree, node => node.props['data-dsh-account-model-name'] === 'true').map(node => node.children)).toEqual([['Fresh']])
+  })
+
   it('shows model prices on cards and keeps credit activity behind tabs', async () => {
     const { rerender } = await mountReady({
       status: async () => emptyStatus({
@@ -1545,6 +1585,22 @@ describe('desktop account page', () => {
     submit(rerender().tree)
     await flush()
     expect(nodes(rerender().tree, node => node.props.role === 'alert').map(node => node.children)).toEqual([[dictionary.invalid_request]])
+  })
+
+  it('explains that disposable emails are not allowed on register', async () => {
+    const dictionary = dictionaries.zh ?? {}
+    const register = vi.fn(async () => emptyStatus({ message: 'disposable_email' }))
+    const { view, rerender } = mountAccount(api({ register }), key => dictionary[key] ?? key)
+    for (const effect of view.effects) effect()
+    await flush()
+    click(rerender().tree, dictionary.needAccount ?? '')
+    invoke(field(rerender().tree, 'email'), 'onChange', 'abuse@mailinator.com')
+    invoke(field(rerender().tree, 'password'), 'onChange', 'correct-horse')
+    invoke(field(rerender().tree, 'confirm'), 'onChange', 'correct-horse')
+    submit(rerender().tree)
+    await flush()
+    expect(register).toHaveBeenCalledWith('abuse@mailinator.com', 'correct-horse')
+    expect(nodes(rerender().tree, node => node.props.role === 'alert').map(node => node.children)).toEqual([[dictionary.disposable_email]])
   })
 
   it('awaits restart, blocks duplicate actions and restores controls after failure', async () => {

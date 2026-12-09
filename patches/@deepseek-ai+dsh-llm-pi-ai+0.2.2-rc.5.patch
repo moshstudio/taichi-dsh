@@ -1,8 +1,49 @@
 diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
-index 75070c1..479bf28 100644
+index 75070c1..5131275 100644
 --- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
-@@ -1473,8 +1473,9 @@ function mapUsage(usage) {
+@@ -689,6 +689,7 @@ function resolveRouteModels(request, validation = "strict") {
+ 	assertOfferedCompatFields(provider, "route", request.compat);
+ 	const seen = /* @__PURE__ */ new Set();
+ 	const configuredMaxTokens = /* @__PURE__ */ new Map();
++	const configuredReasoning = /* @__PURE__ */ new Map();
+ 	const resolveEntry = (entry) => {
+ 		assertOfferedCompatFields(provider, `model "${entry.id}"`, entry.compat);
+ 		if (entry.id.length === 0) invalid(provider, "has a model with an empty id");
+@@ -704,6 +705,7 @@ function resolveRouteModels(request, validation = "strict") {
+ 		const maxTokens = entry.maxTokens ?? base?.maxTokens ?? request.defaultMaxTokens;
+ 		if (!Number.isInteger(maxTokens) || maxTokens <= 0) invalid(provider, `model "${entry.id}" maxTokens must be a positive integer`);
+ 		if (entry.maxTokens !== void 0) configuredMaxTokens.set(entry.id, entry.maxTokens);
++		if (entry.reasoning !== void 0) configuredReasoning.set(entry.id, entry.reasoning);
+ 		return {
+ 			...base,
+ 			id: entry.id,
+@@ -740,6 +742,7 @@ function resolveRouteModels(request, validation = "strict") {
+ 	return {
+ 		models: serviceableModels,
+ 		configuredMaxTokens,
++		configuredReasoning,
+ 		modelErrors
+ 	};
+ }
+@@ -1047,6 +1050,8 @@ const modelFields = {
+ 	maxTokens: z.number().step(1).min(1),
+ 	input: z.array(z.union(MODALITIES)),
+ 	reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
++	// Per-model default effort; wins over the provider-level `reasoning` for this id.
++	reasoning: z.union(THINKING_LEVELS),
+ 	compat: compatProfile
+ };
+ const modelProfile = z.object({
+@@ -1194,6 +1199,7 @@ function resolveProfiles(providers, validation = "strict") {
+ 			...rest.headers === void 0 ? {} : { headers: { ...rest.headers } },
+ 			...rest.thinkingBudgets === void 0 ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
+ 			configuredMaxTokens: catalog?.configuredMaxTokens ?? /* @__PURE__ */ new Map(),
++			configuredReasoning: catalog?.configuredReasoning ?? /* @__PURE__ */ new Map(),
+ 			modelErrors: catalog?.modelErrors ?? /* @__PURE__ */ new Map(),
+ 			...piProvider === void 0 ? {} : { piProvider },
+ 			...catalogError === void 0 ? {} : { catalogError }
+@@ -1473,8 +1479,9 @@ function mapUsage(usage) {
  const LEADING_HTTP_STATUS = /^[45]\d\d\b/;
  function classifyPiAiError(message) {
  	const statusSource = LEADING_HTTP_STATUS.exec(message)?.[0] ?? message;
@@ -13,7 +54,7 @@ index 75070c1..479bf28 100644
  	if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return "RATE_LIMIT";
  	if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return "INVALID_REQUEST";
  	if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return "INVALID_REQUEST";
-@@ -1549,6 +1550,14 @@ function mapStopReason(message, contextWindow) {
+@@ -1549,6 +1556,14 @@ function mapStopReason(message, contextWindow) {
  		}
  	}
  }
@@ -28,7 +69,7 @@ index 75070c1..479bf28 100644
  /**
  * Translate the pi-ai event stream into StreamChunks. pi-ai never throws
  * mid-stream — failures arrive as `error` events, which become error/aborted
-@@ -1566,6 +1575,7 @@ function mapStopReason(message, contextWindow) {
+@@ -1566,6 +1581,7 @@ function mapStopReason(message, contextWindow) {
  */
  async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, prefixDigest) {
  	const toolIds = /* @__PURE__ */ new Map();
@@ -36,7 +77,7 @@ index 75070c1..479bf28 100644
  	let argumentsError;
  	for await (const event of events) switch (event.type) {
  		case "start": break;
-@@ -1583,16 +1593,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+@@ -1583,16 +1599,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
  				text: event.delta
  			};
  			break;
@@ -61,7 +102,7 @@ index 75070c1..479bf28 100644
  		case "thinking_start":
  			yield {
  				type: "block-start",
-@@ -1607,16 +1620,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+@@ -1607,16 +1626,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
  				text: event.delta
  			};
  			break;
@@ -86,7 +127,7 @@ index 75070c1..479bf28 100644
  		case "toolcall_start": {
  			const partial = event.partial.content[event.contentIndex];
  			const id = partial?.type === "toolCall" ? partial.id : "";
-@@ -1644,6 +1660,7 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+@@ -1644,6 +1666,7 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
  			break;
  		}
  		case "toolcall_end":
@@ -94,7 +135,7 @@ index 75070c1..479bf28 100644
  			if (event.toolCall.argumentsError !== void 0) {
  				argumentsError ??= `Tool call "${event.toolCall.name}": ${event.toolCall.argumentsError}`;
  				break;
-@@ -1659,18 +1676,20 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+@@ -1659,18 +1682,20 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
  				}
  			};
  			break;
@@ -120,7 +161,7 @@ index 75070c1..479bf28 100644
  		case "error":
  			yield {
  				type: "usage",
-@@ -1965,6 +1984,7 @@ function requestHeaders(configured, options, baseURL, prepare) {
+@@ -1965,6 +1990,7 @@ function requestHeaders(configured, options, baseURL, prepare) {
  		});
  		const headers = prepare === void 0 ? initial : prepare(request, initial);
  		for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value);
@@ -128,7 +169,25 @@ index 75070c1..479bf28 100644
  		return Object.fromEntries(headers);
  	} catch (error) {
  		throw new LlmError(`pi-ai request header preparation failed for provider "${options.provider}": ${requestHeaderDiagnostic(error)}`, "REQUEST_HEADERS", { cause: error });
-@@ -2139,6 +2159,9 @@ var PiAiAdapter = class extends LlmAdapter {
+@@ -2059,7 +2085,7 @@ var PiAiAdapter = class extends LlmAdapter {
+ 	modelInfo(snapshot, provider, model) {
+ 		const profile = this.profileOf(snapshot, provider);
+ 		const resolvedModel = this.modelOf(snapshot, provider, model);
+-		const defaultLevel = describableReasoningLevel(resolvedModel, profile.reasoning);
++		const defaultLevel = describableReasoningLevel(resolvedModel, profile.configuredReasoning.get(model) ?? profile.reasoning);
+ 		const configuredMaxTokens = profile.configuredMaxTokens.get(model);
+ 		return {
+ 			provider,
+@@ -2098,7 +2124,7 @@ var PiAiAdapter = class extends LlmAdapter {
+ 				...options,
+ 				tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools]
+ 			} : options;
+-			const reasoning = resolveReasoningLevel(model, options.reasoningEffort ?? profile.reasoning);
++			const reasoning = resolveReasoningLevel(model, options.reasoningEffort ?? profile.configuredReasoning.get(options.model) ?? profile.reasoning);
+ 			const apiKey = await this.config.resolveApiKey(options.provider, profile);
+ 			const consumer = new AbortController();
+ 			const upstream = options.signal === void 0 ? consumer.signal : AbortSignal.any([options.signal, consumer.signal]);
+@@ -2139,6 +2165,9 @@ var PiAiAdapter = class extends LlmAdapter {
  						count
  					});
  				});
@@ -138,7 +197,7 @@ index 75070c1..479bf28 100644
  				const iterator = toStreamChunks(snapshot.models.streamSimple(model, context, {
  					...profileOptions(profile, reasoning, apiKey),
  					...options.temperature === void 0 ? {} : { temperature: options.temperature },
-@@ -2148,13 +2171,19 @@ var PiAiAdapter = class extends LlmAdapter {
+@@ -2148,13 +2177,19 @@ var PiAiAdapter = class extends LlmAdapter {
  					headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders)
  				}), model.contextWindow, options.signal, model.id, digest)[Symbol.asyncIterator]();
  				let exhausted = false;
@@ -158,7 +217,7 @@ index 75070c1..479bf28 100644
  						yield result.value;
  					}
  				} finally {
-@@ -2497,7 +2526,64 @@ async function readBounded(response, url) {
+@@ -2497,7 +2532,64 @@ async function readBounded(response, url) {
  * a working endpoint's catalog. Missing names fall back to the adopted id so
  * the Web form receives a complete human-readable row.
  */
@@ -224,7 +283,7 @@ index 75070c1..479bf28 100644
  	const listing = body;
  	const data = listing?.data;
  	let listed;
-@@ -2512,6 +2598,7 @@ function readListing(body) {
+@@ -2512,6 +2604,7 @@ function readListing(body) {
  	}
  	const models = [];
  	for (const { key, raw } of listed) {
@@ -232,7 +291,7 @@ index 75070c1..479bf28 100644
  		const entry = raw;
  		const id = label(key, entry?.id);
  		if (id === void 0) continue;
-@@ -2522,7 +2609,8 @@ function readListing(body) {
+@@ -2522,7 +2615,8 @@ function readListing(body) {
  			id,
  			name,
  			...contextWindow === void 0 ? {} : { contextWindow },
@@ -242,7 +301,7 @@ index 75070c1..479bf28 100644
  		});
  	}
  	return models;
-@@ -2586,7 +2674,8 @@ async function discoverModels(request, storedProfile) {
+@@ -2586,7 +2680,8 @@ async function discoverModels(request, storedProfile) {
  			name: model.name,
  			contextWindow: model.contextWindow,
  			maxTokens: model.maxTokens,
@@ -252,7 +311,7 @@ index 75070c1..479bf28 100644
  		}));
  	}
  	if (request.baseURL === void 0 || request.baseURL.length === 0) throw new LlmError(`pi-ai ships no catalog for provider "${request.provider ?? ""}", so its models can only come from its endpoint; set a baseURL, or enter this provider's models by hand`, "DISCOVERY_FAILED");
-@@ -2630,7 +2719,7 @@ async function discoverModels(request, storedProfile) {
+@@ -2630,7 +2725,7 @@ async function discoverModels(request, storedProfile) {
  	} catch (error) {
  		throw new LlmError(`${url} did not answer with JSON`, "DISCOVERY_FAILED", { cause: error });
  	}
@@ -261,3 +320,162 @@ index 75070c1..479bf28 100644
  }
  //#endregion
  //#region lib/types/login.js
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/catalog.d.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/catalog.d.ts
+index 9574bd1..6882585 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/catalog.d.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/catalog.d.ts
+@@ -300,6 +300,12 @@ export interface PiAiModelProfile {
+      * declares the offered levels and their wire spellings.
+      */
+     reasoningEfforts?: false | PiAiReasoningEfforts;
++    /**
++     * Default reasoning effort for this model. Wins over the provider-level
++     * `reasoning` when both are set, so a mixed catalog can still publish a
++     * concrete defaultEffort per model instead of the UI's "Default" placeholder.
++     */
++    reasoning?: ModelThinkingLevel;
+     /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
+     compat?: PiAiCompatProfile;
+ }
+@@ -352,6 +358,11 @@ export interface RouteCatalog {
+      * picked, so only an explicit configuration lands here.
+      */
+     configuredMaxTokens: ReadonlyMap<string, number>;
++    /**
++     * Per-model default reasoning efforts this profile explicitly configured.
++     * Wins over the provider-level `reasoning` when describing or calling a model.
++     */
++    configuredReasoning: ReadonlyMap<string, ModelThinkingLevel>;
+ }
+ /**
+  * Materialize one route's catalog by merging the installed catalog defaults
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts
+index 479f0b5..3effc31 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts
+@@ -205,6 +205,12 @@ export interface ResolvedPiAiProviderProfile extends Omit<PiAiProviderProfile, '
+      * own, so a catalog capability must not appear here.
+      */
+     configuredMaxTokens: ReadonlyMap<string, number>;
++    /**
++     * Per-model default reasoning efforts this profile explicitly configured.
++     * Wins over the provider-level `reasoning` for both catalog description and
++     * requests that name no effort.
++     */
++    configuredReasoning: ReadonlyMap<string, ModelThinkingLevel>;
+ }
+ /** Plugin configuration: the provider routes this instance owns. */
+ export interface Config {
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/adapter.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/adapter.ts
+index f3f9ac0..f4779c2 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/adapter.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/adapter.ts
+@@ -376,7 +376,10 @@ export class PiAiAdapter extends LlmAdapter {
+   private modelInfo(snapshot: PiAiSnapshot, provider: string, model: string): LlmResolvedModelInfo {
+     const profile = this.profileOf(snapshot, provider)
+     const resolvedModel = this.modelOf(snapshot, provider, model)
+-    const defaultLevel = describableReasoningLevel(resolvedModel, profile.reasoning)
++    const defaultLevel = describableReasoningLevel(
++      resolvedModel,
++      profile.configuredReasoning.get(model) ?? profile.reasoning,
++    )
+     // Only a cap the deployment configured is a request default; the
+     // catalog's `maxTokens` sizes the model and stops there.
+     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+@@ -430,7 +433,9 @@ export class PiAiAdapter extends LlmAdapter {
+       : options
+     const reasoning = resolveReasoningLevel(
+       model,
+-      options.reasoningEffort ?? profile.reasoning,
++      options.reasoningEffort
++        ?? profile.configuredReasoning.get(options.model)
++        ?? profile.reasoning,
+     )
+     const apiKey = await this.config.resolveApiKey(options.provider, profile)
+ 
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/catalog.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/catalog.ts
+index b210309..05e16f3 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/catalog.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/catalog.ts
+@@ -635,6 +635,12 @@ export interface PiAiModelProfile {
+    * declares the offered levels and their wire spellings.
+    */
+   reasoningEfforts?: false | PiAiReasoningEfforts
++  /**
++   * Default reasoning effort for this model. Wins over the provider-level
++   * `reasoning` when both are set, so a mixed catalog can still publish a
++   * concrete defaultEffort per model instead of the UI's "Default" placeholder.
++   */
++  reasoning?: ModelThinkingLevel
+   /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
+   compat?: PiAiCompatProfile
+ }
+@@ -844,6 +850,11 @@ export interface RouteCatalog {
+    * picked, so only an explicit configuration lands here.
+    */
+   configuredMaxTokens: ReadonlyMap<string, number>
++  /**
++   * Per-model default reasoning efforts this profile explicitly configured.
++   * Wins over the provider-level `reasoning` when describing or calling a model.
++   */
++  configuredReasoning: ReadonlyMap<string, ModelThinkingLevel>
+ }
+ 
+ /**
+@@ -909,6 +920,7 @@ export function resolveRouteModels(
+   assertOfferedCompatFields(provider, 'route', request.compat)
+   const seen = new Set<string>()
+   const configuredMaxTokens = new Map<string, number>()
++  const configuredReasoning = new Map<string, ModelThinkingLevel>()
+   const resolveEntry = (entry: PiAiModelProfile): Model<Api> => {
+     assertOfferedCompatFields(provider, `model "${entry.id}"`, entry.compat)
+     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
+@@ -939,6 +951,7 @@ export function resolveRouteModels(
+     // Only a value the profile named is a deployment choice; the catalog's is
+     // the model's capability and stays out of request defaults.
+     if (entry.maxTokens !== undefined) configuredMaxTokens.set(entry.id, entry.maxTokens)
++    if (entry.reasoning !== undefined) configuredReasoning.set(entry.id, entry.reasoning)
+     return {
+       // The installed entry lays the floor, and the fields below override it.
+       // Enumerating instead would silently drop every `Model` field this
+@@ -983,5 +996,5 @@ export function resolveRouteModels(
+     invalid(provider, `sets compat "${field}", but no model on the route speaks a protocol that takes it;`
+       + ` it exists on ${takers.join(', ')}`)
+   }
+-  return { models: serviceableModels, configuredMaxTokens, modelErrors }
++  return { models: serviceableModels, configuredMaxTokens, configuredReasoning, modelErrors }
+ }
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/config.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/config.ts
+index 9de6c44..123dbce 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/config.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/config.ts
+@@ -245,6 +245,12 @@ export interface ResolvedPiAiProviderProfile
+    * own, so a catalog capability must not appear here.
+    */
+   configuredMaxTokens: ReadonlyMap<string, number>
++  /**
++   * Per-model default reasoning efforts this profile explicitly configured.
++   * Wins over the provider-level `reasoning` for both catalog description and
++   * requests that name no effort.
++   */
++  configuredReasoning: ReadonlyMap<string, ModelThinkingLevel>
+ }
+ 
+ /** Plugin configuration: the provider routes this instance owns. */
+@@ -341,6 +347,8 @@ const modelFields = {
+   // `{}`, and absent must stay distinguishable — it means "inherit the
+   // installed catalog's capability", while `false` disables reasoning.
+   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
++  // Per-model default effort; wins over the provider-level `reasoning` for this id.
++  reasoning: z.union(THINKING_LEVELS),
+   compat: compatProfile,
+ }
+ 
+@@ -542,6 +550,7 @@ export function resolveProfiles(
+       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
+       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
+       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
++      configuredReasoning: catalog?.configuredReasoning ?? new Map(),
+       modelErrors: catalog?.modelErrors ?? new Map(),
+       ...piProvider === undefined ? {} : { piProvider },
+       ...catalogError === undefined ? {} : { catalogError },

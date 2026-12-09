@@ -35,7 +35,7 @@ describe('builtin account gateway', () => {
     expect(models[0]?.price).toBeUndefined()
   })
 
-  it('keeps a catalog default effort and writes it only when every model can use that level', () => {
+  it('keeps catalog defaults per model and shares the provider level only when every model agrees', () => {
     const models = readGatewayModels({
       data: [
         listed('gpt-6.2-sol', {
@@ -45,11 +45,11 @@ describe('builtin account gateway', () => {
             default_effort: 'medium'
           }
         }),
-        listed('grok-4.7', {
+        listed('gemini-4-hydrogen', {
           reasoning: {
             mandatory: true,
             supported_efforts: ['low', 'medium', 'high', 'xhigh'],
-            default_effort: 'medium'
+            default_effort: 'high'
           }
         }),
         listed('older', {
@@ -61,21 +61,46 @@ describe('builtin account gateway', () => {
       reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' },
       defaultEffort: 'medium'
     })
+    expect(models[1]).toMatchObject({
+      reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' },
+      defaultEffort: 'high'
+    })
     expect(models[2]?.reasoningEfforts).toEqual({ low: 'low', high: 'high' })
     expect(models[2]?.defaultEffort).toBeUndefined()
 
     const agreed = ensureTaichiProvider('- id: other\n', {
       baseURL: 'https://gateway.test/v1',
+      models: [
+        models[0]!,
+        {
+          ...models[0]!,
+          id: 'gpt-6.2-astra',
+          name: 'gpt-6.2-astra'
+        }
+      ]
+    })
+    expect(agreed.text).toMatch(/reasoning: medium\s*\n\s*models:/)
+    expect(agreed.text).toContain('baseURL: https://gateway.test/v1')
+    expect(agreed.text).toContain('reasoning: medium')
+
+    const mixed = ensureTaichiProvider('- id: other\n', {
+      baseURL: 'https://gateway.test/v1',
       models: models.slice(0, 2)
     })
-    expect(agreed.text).toContain('reasoning: medium')
-    expect(agreed.text).toContain('baseURL: https://gateway.test/v1')
+    expect(mixed.text).not.toMatch(/reasoning: (?:medium|high)\s*\n\s*models:/)
+    expect(mixed.text).toContain('id: gpt-6.2-sol')
+    expect(mixed.text).toContain('reasoning: medium')
+    expect(mixed.text).toContain('id: gemini-4-hydrogen')
+    expect(mixed.text).toContain('reasoning: high')
 
-    const withheld = ensureTaichiProvider('- id: other\n', {
+    const partial = ensureTaichiProvider('- id: other\n', {
       baseURL: 'https://gateway.test/v1',
       models
     })
-    expect(withheld.text).not.toContain('reasoning:')
+    expect(partial.text).not.toMatch(/reasoning: (?:medium|high)\s*\n\s*models:/)
+    expect(partial.text).toContain('reasoning: medium')
+    expect(partial.text).toContain('reasoning: high')
+    expect(partial.text).toContain('id: older')
 
     const legacy = ensureTaichiProvider('- id: other\n', {
       baseURL: 'https://gateway.test/v1',

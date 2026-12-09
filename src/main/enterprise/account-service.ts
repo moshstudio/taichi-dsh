@@ -329,10 +329,13 @@ export class DesktopAccountService {
       if (listed.status !== 200 || models.length === 0) {
         throw new AccountResponseError(listed.status)
       }
-      await restoreBuiltinAccount(this.options.profileDir, {
+      // The running Host keeps the launch-time provider snapshot. A changed
+      // taichi model list only reaches the chat input after Harness restarts.
+      const restored = await restoreBuiltinAccount(this.options.profileDir, {
         baseURL: `${base}/v1`,
         models
       })
+      if (restored.changed && this.options.hostReady?.() === true) this.needsRestart = true
       this.models = models.map(model => ({
         id: model.id,
         name: model.name,

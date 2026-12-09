@@ -70,37 +70,47 @@ export function ensureTaichiProvider(text: string, spec: TaichiProviderSpec): { 
       maxRetries: 0,
       retryableCodes: ['TIMEOUT', 'TRANSPORT', 'SERVER', 'RATE_LIMIT', 'EMPTY_RESPONSE']
     },
-    // One provider-level default, the field pi-ai copies into defaultEffort.
-    // Omitted unless every model can accept it, so a mixed or older listing keeps the previous shape.
+    // Shared provider default only when every model agrees. Mixed catalogs rely
+    // on per-model `reasoning` below so the UI still shows Medium/High instead of Default.
     ...(reasoning ? { reasoning } : {}),
-    models: spec.models.map(model => ({
-      id: model.id,
-      name: model.name,
-      contextWindow: model.contextWindow,
-      maxTokens: model.maxTokens,
-      ...(model.input ? { input: [...model.input] } : {}),
-      ...(model.reasoningEfforts ? {
-        reasoningEfforts: { ...model.reasoningEfforts },
-        compat: { thinkingFormat: 'openrouter' }
-      } : {})
-    }))
+    models: spec.models.map(model => {
+      const level = modelReasoningDefault(model)
+      return {
+        id: model.id,
+        name: model.name,
+        contextWindow: model.contextWindow,
+        maxTokens: model.maxTokens,
+        ...(model.input ? { input: [...model.input] } : {}),
+        ...(model.reasoningEfforts ? {
+          reasoningEfforts: { ...model.reasoningEfforts },
+          compat: { thinkingFormat: 'openrouter' },
+          ...(level ? { reasoning: level } : {})
+        } : {})
+      }
+    })
   })
   const next = String(document)
   return { text: next.endsWith('\n') ? next : `${next}\n`, changed: next !== text }
 }
 
+/** Catalog default that this model can actually select. */
+function modelReasoningDefault(model: GatewayModelProfile): string | undefined {
+  const efforts = model.reasoningEfforts
+  const level = model.defaultEffort
+  if (!efforts || !level || !Object.prototype.hasOwnProperty.call(efforts, level)) return undefined
+  return level
+}
+
 /**
- * pi-ai applies this value to a request that names no effort, and rejects the call
- * when the model does not offer that level. A single disagreeing model must leave
- * the field off, including listings from a gateway that does not send default_effort.
+ * Provider-level default only when every model discloses the same selectable
+ * level. Mixed listings omit it and keep per-model `reasoning` instead.
  */
 function sharedReasoningDefault(models: readonly GatewayModelProfile[]): string | undefined {
   if (models.length === 0) return undefined
   let shared: string | undefined
   for (const model of models) {
-    const efforts = model.reasoningEfforts
-    const level = model.defaultEffort
-    if (!efforts || !level || !Object.prototype.hasOwnProperty.call(efforts, level)) return undefined
+    const level = modelReasoningDefault(model)
+    if (!level) return undefined
     if (shared === undefined) shared = level
     else if (shared !== level) return undefined
   }
@@ -116,7 +126,7 @@ function mapChild(document: Document, parent: YamlMap, key: string): YamlMap {
   return stored
 }
 
-export async function restoreBuiltinAccount(profileDir: string, spec?: TaichiProviderSpec): Promise<void> {
+export async function restoreBuiltinAccount(profileDir: string, spec?: TaichiProviderSpec): Promise<{ changed: boolean }> {
   const patchPath = join(profileDir, 'cordis.patch.yml')
   let original = '[]\n'
   try {
@@ -126,8 +136,10 @@ export async function restoreBuiltinAccount(profileDir: string, spec?: TaichiPro
   }
   let next = stripDisabledAccountRows(original).text
   if (spec) next = ensureTaichiProvider(next, spec).text
-  if (next !== original) await writeAtomic(patchPath, next)
+  const changed = next !== original
+  if (changed) await writeAtomic(patchPath, next)
   await forgetMarketDisable(profileDir)
+  return { changed }
 }
 
 async function forgetMarketDisable(profileDir: string): Promise<void> {
