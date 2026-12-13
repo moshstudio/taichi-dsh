@@ -179,7 +179,7 @@ describe('GitHub release contract', () => {
         afterPack?: string
         extraResources: Array<{ from: string; to: string }>
         win: { target: Array<{ target: string; arch: string[] }>; requestedExecutionLevel?: string }
-        nsis: { artifactName: string; include: string }
+        nsis: { artifactName: string; include: string; shortcutName?: string }
         portable?: unknown
       }
     }
@@ -250,6 +250,7 @@ describe('GitHub release contract', () => {
       'taichi-dsh-windows-${arch}-setup.${ext}'
     )
     expect(packageJson.build.nsis.include).toBe('build/installer.nsh')
+    expect(packageJson.build.nsis.shortcutName).toBeUndefined()
     expect(packageJson.build.win.target).toEqual([{ target: 'nsis', arch: ['x64'] }])
     expect(packageJson.build.win.requestedExecutionLevel).toBe('asInvoker')
     expect(packageJson.build.portable).toBeUndefined()
@@ -345,7 +346,7 @@ describe('GitHub release contract', () => {
       extraMetadata: { dshDesktopChannel: string }
       artifactName: string
       win: { executableName: string }
-      nsis: { artifactName: string }
+      nsis: { artifactName: string; shortcutName?: string }
     }
 
     expect(packageJson.scripts['package:dev:dir']).toContain('npm run build')
@@ -364,6 +365,7 @@ describe('GitHub release contract', () => {
     expect(developmentConfig.extraMetadata.dshDesktopChannel).toBe('development')
     expect(developmentConfig.artifactName).toBe('taichi-dsh-dev-${os}-${arch}.${ext}')
     expect(developmentConfig.nsis.artifactName).toBe('taichi-dsh-dev-windows-${arch}-setup.${ext}')
+    expect(developmentConfig.nsis.shortcutName).toBeUndefined()
   })
 
   it('builds the official package from the transplanted shell', async () => {
@@ -623,6 +625,14 @@ describe('GitHub release contract', () => {
     const installer = await readFile(path.join(projectRoot, 'build', 'installer.nsh'), 'utf8')
     expect(installer).not.toMatch(/Add-MpPreference|HKLM|ExecShell\s+"runas"/)
     expect(installer).not.toMatch(/RequestExecutionLevel\s+highest/)
+  })
+
+  it('removes the executable-named shortcut older installers left beside 太极-dsh', async () => {
+    const installer = await readFile(path.join(projectRoot, 'build', 'installer.nsh'), 'utf8')
+    expect(installer).toContain('!if "${PRODUCT_FILENAME}" == "taichi-dsh"')
+    expect(installer).toContain('Delete "$SMPROGRAMS\\taichi-dsh.lnk"')
+    expect(installer).toContain('Delete "$DESKTOP\\taichi-dsh.lnk"')
+    expect(installer).toContain('!macro customUnInstall')
   })
 
   it('routes README downloads through the website without direct asset links', async () => {

@@ -246,7 +246,12 @@ export class HarnessShell {
       if (operation.signal.aborted) throw new Error('Harness request cancelled')
       operation.headersReceived()
       const responseHeaders = new Headers(response.headers)
-      for (const name of RESPONSE_PRIVATE_HEADERS) responseHeaders.delete(name)
+      // Keep content-length for ranged media so <video> can seek; strip it otherwise.
+      const keepLength = responseHeaders.has('accept-ranges') || responseHeaders.has('content-range')
+      for (const name of RESPONSE_PRIVATE_HEADERS) {
+        if (name === 'content-length' && keepLength) continue
+        responseHeaders.delete(name)
+      }
       responseHeaders.set('cache-control', 'no-store')
       const location = responseHeaders.get('location')
       if (location) {

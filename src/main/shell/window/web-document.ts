@@ -109,10 +109,24 @@ export async function forwardWebRequest(request: Request, host: string, cookie: 
     redirect: 'manual'
   }
   const response = await fetch(target, init)
-  const outgoing = new Headers(response.headers)
-  for (const name of WITHHELD_RESPONSE_HEADERS) outgoing.delete(name)
+  const outgoing = sanitizeForwardedHeaders(response.headers)
   if (PLUGIN_BUNDLE_PATH.test(source.pathname)) outgoing.set('cache-control', 'no-store')
   return new Response(response.body, { status: response.status, headers: outgoing })
+}
+
+/**
+ * Drop hop-by-hop / credential headers from the Host response. Keep
+ * `content-length` when the response advertises byte ranges: Chromium needs
+ * it (with Accept-Ranges / Content-Range) to make `<video>` seekable.
+ */
+function sanitizeForwardedHeaders(headers: Headers): Headers {
+  const outgoing = new Headers(headers)
+  const keepLength = outgoing.has('accept-ranges') || outgoing.has('content-range')
+  for (const name of WITHHELD_RESPONSE_HEADERS) {
+    if (name === 'content-length' && keepLength) continue
+    outgoing.delete(name)
+  }
+  return outgoing
 }
 
 function documentPath(pathname: string): string | undefined {

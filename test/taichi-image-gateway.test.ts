@@ -1042,6 +1042,8 @@ describe('agent context size', () => {
     expect(content).not.toContain('taichi_add_canvas_node')
     expect(content).toContain('taichi_canvas_connection：')
     expect(content).toContain('action（必填，connect|disconnect）')
+    expect(content).toContain('细粒度生图参数见 taichi-image')
+    expect(content).not.toContain('taichi-video')
     expect(content).toBe(agentCanvasSkillBody())
     provider.dispose()
   })

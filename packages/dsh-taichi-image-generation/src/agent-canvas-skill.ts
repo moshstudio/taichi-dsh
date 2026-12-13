@@ -35,7 +35,7 @@ export function agentCanvasSkillBody(): string {
     '节点类型：image、text、file、config、video、storyboard。',
     'config 节点的 mode：image（默认）、video、text，决定用户点 Run 时的输出种类。',
     '连线 role：input（默认）、first / last（视频配置的首尾帧）、reference。',
-    '省略 x / y 时自动摆到现有节点右侧。model 传配置别名；省略则用画布默认。细粒度生图/视频参数见 taichi-image / taichi-video。',
+    '省略 x / y 时自动摆到现有节点右侧。model 传配置别名；省略则用画布默认。细粒度生图参数见 taichi-image。视频由用户在画布或工作台点 Run 发起。',
     '',
     '## 工具参数',
     '参数名与工具 schema 一致。',

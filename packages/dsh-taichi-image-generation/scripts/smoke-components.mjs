@@ -74,7 +74,9 @@ assert(!registeredRoutes.has('/api/dsh-imagegen/generate'))
 assert.equal(core.name, 'taichi-imagegen')
 assert.notEqual(core.name, 'imagegen')
 assert(tools.has('taichi_generate_image'))
-assert(tools.has('taichi_generate_video'))
+assert(!tools.has('taichi_generate_video'))
+assert(!tools.has('taichi_generate_video_from_image'))
+assert(!tools.has('taichi_video_generation_task'))
 assert(!tools.has('generate_image'))
 assert(!tools.has('generate_video'))
 assert(commands.has('taichi_edit_image'))
@@ -89,10 +91,11 @@ assert.equal(registeredRoutes.size, 0)
 assert.equal(tools.size, 0)
 assert.equal(commands.size, 0)
 for (const child of children.values()) await child.dispose()
-console.log('PASS: actual root composition owns all endpoints; video tools unload independently; core removal suspends dependents')
+console.log('PASS: actual root composition owns all endpoints; video routes unload independently; agent video generation tools stay unregistered')
 
-// A model refresh can settle after its fiber was replaced. The stale callback
-// must not read that fiber's services; doing so crashes host startup.
+// A model refresh can settle after its fiber was replaced. Guidance now lives
+// in on-demand skills, so that callback must not register a system-prompt
+// section or read the disposed fiber's services.
 const reads = []
 const generations = []
 const releases = []
@@ -143,15 +146,15 @@ try {
   await new Promise(resolve => setImmediate(resolve))
   releases[0]()
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(reads, [1, 1])
+  assert.deepEqual(reads, [])
   await first.dispose()
   const replacement = reloaded.plugin(wrapped, { enabled: true, announceToAgent: true })
   await new Promise(resolve => setImmediate(resolve))
   releases[1]()
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(reads, [1, 1, 2, 2])
+  assert.deepEqual(reads, [])
   await replacement.dispose()
 } finally {
   Promise.all = PromiseAll
 }
-console.log('PASS: a model refresh settling on a disposed fiber does not read its services')
+console.log('PASS: a model refresh settling on a disposed fiber does not register a system-prompt section')

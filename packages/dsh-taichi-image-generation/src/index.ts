@@ -315,8 +315,6 @@ import { registerAgentCanvasSkill } from './agent-canvas-skill.ts'
 import { registerAgentCanvasTools } from './agent-canvas-tools.ts'
 import { registerAgentImageSkill } from './agent-image-skill.ts'
 import { registerAgentImageTools } from './agent-image-tools.ts'
-import { registerAgentVideoSkill } from './agent-video-skill.ts'
-import { registerAgentVideoTools } from './agent-video-tools.ts'
 import { registerEditImageCommand } from './edit-image-command.ts'
 import { setImageDataRoot, imageDataRoot } from './image-storage-path.ts'
 import { presetById } from './presets.ts'
@@ -419,7 +417,7 @@ export interface Config {
   promptModel?: string
   /** Model alias selected by default for video generation. Empty uses the first video model. */
   defaultVideoModel?: string
-  /** Allow Agents to submit and retrieve video-generation tasks. */
+  /** Retained so saved settings still parse. This plugin does not register agent video-generation tools. */
   allowAgentVideoGeneration?: boolean
   /** Local root for generated/history/gallery/canvas images. Empty keeps the default under DSH_HOME. */
   localStoragePath?: string
@@ -648,7 +646,7 @@ export interface EffectiveConfig {
   defaultModel: string
   /** Model alias used when a video request does not name one. */
   defaultVideoModel: string
-  /** Allow Agents to submit and retrieve video-generation tasks. */
+  /** Retained so saved settings still parse. This plugin does not register agent video-generation tools. */
   allowAgentVideoGeneration: boolean
   promptApiUrl: string
   promptApiKey: string
@@ -1106,24 +1104,12 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
           defaultModel: value.defaultModel,
         }
       })
-      const videoSkill = registerAgentVideoSkill(sctx, () => {
-        const value = resolve()
-        return {
-          enabled: value.enabled,
-          allowAgentVideoGeneration: value.allowAgentVideoGeneration,
-          announceToAgent: value.announceToAgent,
-          channels: value.channels,
-          defaultChannelId: value.defaultChannelId,
-          defaultVideoModel: value.defaultVideoModel,
-        }
-      })
       const canvasSkill = registerAgentCanvasSkill(sctx, () => {
         const value = resolve()
         return { enabled: value.enabled, announceToAgent: value.announceToAgent }
       })
       invalidateAgentSkills = () => {
         imageSkill.invalidate()
-        videoSkill.invalidate()
         canvasSkill.invalidate()
       }
       void refreshModels.then(() => imageSkill.invalidate(), () => undefined)
@@ -1153,7 +1139,6 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
       return () => {
         invalidateAgentSkills = undefined
         imageSkill.dispose()
-        videoSkill.dispose()
         canvasSkill.dispose()
         skillRunner?.attach({})
         hostServices = undefined
@@ -1238,7 +1223,10 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
     )
   })
 
-  for (const feature of ['image', 'video', 'canvas'] as const) {
+  // Video routes still mount with the video component. Agent video-generation
+  // tools and the taichi-video skill stay unregistered: the user starts those
+  // renders from the studio or the canvas Run button.
+  for (const feature of ['image', 'canvas'] as const) {
   mounts.set(feature, componentCtx => {
   componentCtx.inject(['tools', 'attachments', 'commands', 'systemPrompt'], (tctx) => {
     tctx.effect(() => {
@@ -1253,26 +1241,11 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
           defaultModel: value.defaultModel,
         }
       }
-      const resolveVideoToolConfig = () => {
-        const value = resolve()
-        return {
-          enabled: value.enabled,
-          allowAgentVideoGeneration: value.allowAgentVideoGeneration,
-          announceToAgent: value.announceToAgent,
-          channels: value.channels,
-          defaultChannelId: value.defaultChannelId,
-          defaultVideoModel: value.defaultVideoModel,
-        }
-      }
-      if (feature === 'video') return registerAgentVideoTools(tctx, runtime, resolveVideoToolConfig)
       if (feature === 'canvas') return registerAgentCanvasTools(tctx, () => {
         const value = resolve()
         return { enabled: value.enabled, announceToAgent: value.announceToAgent }
       })
       const disposeTools = registerAgentImageTools(tctx, runtime, resolveAgentConfig)
-      // Video tools mount alongside the image ones and share the same runtime,
-      // so a task started by an Agent and one started in the panel are visible
-      // to each other and to the same persisted history.
       // Canvas tools are structure-only: they lay out nodes and wires, never a
       // render. Generation stays behind the user's run button (see the module
       // header for why that is a product decision, not an omission).
@@ -1294,8 +1267,8 @@ export function apply(ctx: Context, config?: Config): (() => void) | void {
   const components: ComponentRuntime = { mount: (feature, componentCtx) => { mounts.get(feature)?.(componentCtx) } }
   ctx.provide(COMPONENT_SERVICE, components)
 
-  // Image / video / canvas guidance is on-demand skills; settings and model
-  // refresh invalidate their catalogs.
+  // Image / canvas guidance is on-demand skills; settings and model
+  // refresh invalidate their catalogs. Video generation has no agent skill.
   installSettingsSectionCompat(ctx, ImageGenSettingsNamespace, Config, unwrapConfig(config), {
     setSource: (source: () => Config) => {
       current = source

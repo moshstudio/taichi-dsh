@@ -85,6 +85,20 @@
       ; Always pass — we create the directory in DshEnsureInstDirExists.
     FunctionEnd
 
+    ; Older installers left Start menu and desktop shortcuts named after the
+    ; executable. Rename cannot remove that link once 太极-dsh.lnk already
+    ; exists, so both names stay in the menu. Only the production executable
+    ; published taichi-dsh.lnk; development builds use another filename.
+    !macro dshRemoveExecutableNamedShortcuts
+      !ifdef PRODUCT_FILENAME
+        !if "${PRODUCT_FILENAME}" == "taichi-dsh"
+          Delete "$SMPROGRAMS\taichi-dsh.lnk"
+          Delete "$DESKTOP\taichi-dsh.lnk"
+          System::Call 'shell32::SHChangeNotify(i, i, i, i) v (0x08000000, 0, 0, 0)'
+        !endif
+      !endif
+    !macroend
+
     !macro customInstall
       !insertmacro dshFinishDirectories
       ; Ensure Chromium AppContainer sandbox (GPU and Renderer processes) can read installed
@@ -94,6 +108,18 @@
       ; clears the session marker. Same-version overwrite would otherwise look
       ; like an unclean-exit. Delete is a no-op when the file is absent.
       Delete "$APPDATA\dsh-desktop\desktop-service\session.json"
+      !insertmacro dshRemoveExecutableNamedShortcuts
     !macroend
   !endif
+!endif
+
+!ifdef BUILD_UNINSTALLER
+  !macro customUnInstall
+    !ifdef PRODUCT_FILENAME
+      !if "${PRODUCT_FILENAME}" == "taichi-dsh"
+        Delete "$SMPROGRAMS\taichi-dsh.lnk"
+        Delete "$DESKTOP\taichi-dsh.lnk"
+      !endif
+    !endif
+  !macroend
 !endif

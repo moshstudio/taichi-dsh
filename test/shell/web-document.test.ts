@@ -64,6 +64,41 @@ describe('shell document and paths', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
+  it('keeps content-length for ranged media responses so video can seek', async () => {
+    globalThis.fetch = (async () => new Response('abcdefghij', {
+      status: 206,
+      headers: {
+        'content-type': 'video/mp4',
+        'accept-ranges': 'bytes',
+        'content-range': 'bytes 0-9/100',
+        'content-length': '10',
+        'set-cookie': 'dsh=token'
+      }
+    })) as typeof fetch
+    const ranged = await forwardWebRequest(
+      new Request('dsh-app://app/api/taichi-dsh-media/media', {
+        headers: { origin: 'dsh-app://app', range: 'bytes=0-9' }
+      }),
+      'http://127.0.0.1:9/',
+      'dsh=token'
+    )
+    expect(ranged.status).toBe(206)
+    expect(ranged.headers.get('content-length')).toBe('10')
+    expect(ranged.headers.get('content-range')).toBe('bytes 0-9/100')
+    expect(ranged.headers.get('accept-ranges')).toBe('bytes')
+    expect(ranged.headers.get('set-cookie')).toBeNull()
+
+    globalThis.fetch = (async () => new Response('ok', {
+      headers: { 'content-type': 'application/json', 'content-length': '2' }
+    })) as typeof fetch
+    const plain = await forwardWebRequest(
+      new Request('dsh-app://app/api/session', { headers: { origin: 'dsh-app://app' } }),
+      'http://127.0.0.1:9/',
+      'dsh=token'
+    )
+    expect(plain.headers.get('content-length')).toBeNull()
+  })
+
   it('keeps every nested failure message', () => {
     const error = new AggregateError([new Error('inner')], 'outer')
     expect(desktopErrorState(error).message).toContain('inner')
