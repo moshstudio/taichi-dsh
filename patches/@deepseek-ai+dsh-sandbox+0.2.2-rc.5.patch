@@ -1,0 +1,159 @@
+diff --git a/node_modules/@deepseek-ai/dsh-sandbox/lib/index.js b/node_modules/@deepseek-ai/dsh-sandbox/lib/index.js
+index 335d1b8..097c8e9 100644
+--- a/node_modules/@deepseek-ai/dsh-sandbox/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-sandbox/lib/index.js
+@@ -116,6 +116,21 @@ const ESCALATION_TARGETS = ["workspace-write", "danger-full-access"];
+ * @param sandboxPermissions - the raw `sandbox_permissions` argument, if given.
+ * @param justification - the raw `justification` argument, if given.
+ */
++function normalizeEscalationArgs(sandboxPermissions, justification, effectiveMode) {
++	if (sandboxPermissions !== void 0 && sandboxPermissions === effectiveMode) return {
++		sandboxPermissions: void 0,
++		justification: void 0
++	};
++	const blank = justification !== void 0 && justification.trim().length === 0;
++	if (sandboxPermissions === void 0 && (justification === void 0 || blank)) return {
++		sandboxPermissions: void 0,
++		justification: void 0
++	};
++	return {
++		sandboxPermissions,
++		justification
++	};
++}
+ function validateEscalationArgs(sandboxPermissions, justification) {
+ 	if (sandboxPermissions !== void 0 && justification === void 0) throw new SandboxEscalationError("invalid escalation: sandbox_permissions requires a justification", "SANDBOX_ESCALATION_INVALID_ARGUMENT");
+ 	if (justification !== void 0 && sandboxPermissions === void 0) throw new SandboxEscalationError("invalid escalation: justification is only valid together with sandbox_permissions", "SANDBOX_ESCALATION_INVALID_ARGUMENT");
+@@ -152,7 +167,7 @@ function escalationHintMarker(subject) {
+ * @returns the parameter description, exactly as the model sees it.
+ */
+ function sandboxPermissionsDescription(subject) {
+-	return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied; the retry asks the user for approval.`;
++	return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied. Omit on the first attempt; repeating the current mode is ignored. The retry asks the user for approval.`;
+ }
+ /**
+ * Resolve a sandbox permission request before execution. Repeating the call's
+@@ -424,4 +439,4 @@ var SandboxProvider = class extends Service {
+ 	}
+ };
+ //#endregion
+-export { ESCALATION_TARGETS, SANDBOX_ESCALATION_ERROR_CODES, SANDBOX_PREPARATION_ERROR_CODES, SANDBOX_UNAVAILABLE, SandboxEscalationError, SandboxInvalidRootError, SandboxPreparationError, SandboxProvider, SandboxProvider as default, SandboxUnavailableError, WIDER_MODES, approveEscalation, canonicalPath, classifyRunnerFailure, escalationHintMarker, isRunnerSpawnFailure, matchesSignature, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs, workspaceWritableRoots, writableRoots };
++export { ESCALATION_TARGETS, SANDBOX_ESCALATION_ERROR_CODES, SANDBOX_PREPARATION_ERROR_CODES, SANDBOX_UNAVAILABLE, SandboxEscalationError, SandboxInvalidRootError, SandboxPreparationError, SandboxProvider, SandboxProvider as default, SandboxUnavailableError, WIDER_MODES, approveEscalation, canonicalPath, classifyRunnerFailure, escalationHintMarker, isRunnerSpawnFailure, matchesSignature, normalizeEscalationArgs, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs, workspaceWritableRoots, writableRoots };
+diff --git a/node_modules/@deepseek-ai/dsh-sandbox/lib/types/escalation.d.ts b/node_modules/@deepseek-ai/dsh-sandbox/lib/types/escalation.d.ts
+index d8642f8..d102f22 100644
+--- a/node_modules/@deepseek-ai/dsh-sandbox/lib/types/escalation.d.ts
++++ b/node_modules/@deepseek-ai/dsh-sandbox/lib/types/escalation.d.ts
+@@ -63,6 +63,24 @@ export declare const ESCALATION_TARGETS: readonly SandboxMode[];
+  * @param sandboxPermissions - the raw `sandbox_permissions` argument, if given.
+  * @param justification - the raw `justification` argument, if given.
+  */
++/** Escalation fields after placeholder values are collapsed. */
++export interface NormalizedEscalationArgs {
++    /** Requested mode, or undefined when this call is not an escalation. */
++    sandboxPermissions: string | undefined;
++    /** Non-empty approval sentence, or undefined when this call is not an escalation. */
++    justification: string | undefined;
++}
++/**
++ * Collapse placeholder escalation fields once the call's effective mode is known.
++ * Repeating the effective mode is not an escalation. A blank justification with no
++ * mode is omitted. A different mode keeps a blank justification so validation still
++ * rejects it.
++ * @param sandboxPermissions - the raw `sandbox_permissions` argument, if given.
++ * @param justification - the raw `justification` argument, if given.
++ * @param effectiveMode - the sandbox mode this call would run under without escalation.
++ * @returns Fields to validate and, when both are present, to approve.
++ */
++export declare function normalizeEscalationArgs(sandboxPermissions: string | undefined, justification: string | undefined, effectiveMode: string | undefined): NormalizedEscalationArgs;
+ export declare function validateEscalationArgs(sandboxPermissions: string | undefined, justification: string | undefined): void;
+ /**
+  * The model-facing denial marker — the one vocabulary both enforcing families
+diff --git a/node_modules/@deepseek-ai/dsh-sandbox/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-sandbox/lib/types/index.d.ts
+index b39ec6b..a9b2daa 100644
+--- a/node_modules/@deepseek-ai/dsh-sandbox/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-sandbox/lib/types/index.d.ts
+@@ -7,8 +7,8 @@
+ import { Context, Service } from '@deepseek-ai/cordis';
+ import { HarnessError } from '@deepseek-ai/dsh-llm';
+ import type { SessionId } from '@deepseek-ai/dsh-session';
+-export { ESCALATION_TARGETS, SANDBOX_ESCALATION_ERROR_CODES, SandboxEscalationError, WIDER_MODES, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs, } from './escalation.ts';
+-export type { EscalationApproval, EscalationApprover, EscalationOutcome, EscalationRequest, SandboxEscalationErrorCode, } from './escalation.ts';
++export { ESCALATION_TARGETS, SANDBOX_ESCALATION_ERROR_CODES, SandboxEscalationError, WIDER_MODES, approveEscalation, escalationHintMarker, normalizeEscalationArgs, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs, } from './escalation.ts';
++export type { EscalationApproval, EscalationApprover, EscalationOutcome, EscalationRequest, NormalizedEscalationArgs, SandboxEscalationErrorCode, } from './escalation.ts';
+ export { canonicalPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts';
+ /**
+  * File-effect policy for confined processes. `read-only` permits only required
+diff --git a/node_modules/@deepseek-ai/dsh-sandbox/src/escalation.ts b/node_modules/@deepseek-ai/dsh-sandbox/src/escalation.ts
+index 7e0193b..00c7d62 100644
+--- a/node_modules/@deepseek-ai/dsh-sandbox/src/escalation.ts
++++ b/node_modules/@deepseek-ai/dsh-sandbox/src/escalation.ts
+@@ -76,6 +76,40 @@ export const WIDER_MODES: Record<string, readonly SandboxMode[]> = {
+  */
+ export const ESCALATION_TARGETS: readonly SandboxMode[] = ['workspace-write', 'danger-full-access']
+ 
++/** Escalation fields after placeholder values are collapsed. */
++export interface NormalizedEscalationArgs {
++  /** Requested mode, or undefined when this call is not an escalation. */
++  sandboxPermissions: string | undefined
++  /** Non-empty approval sentence, or undefined when this call is not an escalation. */
++  justification: string | undefined
++}
++
++/**
++ * Collapse placeholder escalation fields once the call's effective mode is known.
++ * Models often send the current mode together with `justification: ""`. Repeating
++ * the effective mode is not an escalation. A blank justification with no mode is
++ * omitted. A different mode keeps a blank justification so {@link validateEscalationArgs}
++ * still rejects it, and a sentence without a mode stays paired for the same check.
++ * @param sandboxPermissions - the raw `sandbox_permissions` argument, if given.
++ * @param justification - the raw `justification` argument, if given.
++ * @param effectiveMode - the sandbox mode this call would run under without escalation.
++ * @returns Fields to validate and, when both are present, to approve.
++ */
++export function normalizeEscalationArgs(
++  sandboxPermissions: string | undefined,
++  justification: string | undefined,
++  effectiveMode: string | undefined,
++): NormalizedEscalationArgs {
++  if (sandboxPermissions !== undefined && sandboxPermissions === effectiveMode) {
++    return { sandboxPermissions: undefined, justification: undefined }
++  }
++  const blank = justification !== undefined && justification.trim().length === 0
++  if (sandboxPermissions === undefined && (justification === undefined || blank)) {
++    return { sandboxPermissions: undefined, justification: undefined }
++  }
++  return { sandboxPermissions, justification }
++}
++
+ /**
+  * Validate the escalation argument pairing a tool schema cannot express:
+  * `sandbox_permissions` and `justification` travel together — an approval
+@@ -130,7 +164,7 @@ export function escalationHintMarker(subject: string): string {
+  * @returns the parameter description, exactly as the model sees it.
+  */
+ export function sandboxPermissionsDescription(subject: string): string {
+-  return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied; the retry asks the user for approval.`
++  return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied. Omit on the first attempt; repeating the current mode is ignored. The retry asks the user for approval.`
+ }
+ 
+ /**
+diff --git a/node_modules/@deepseek-ai/dsh-sandbox/src/index.ts b/node_modules/@deepseek-ai/dsh-sandbox/src/index.ts
+index 69d9100..d2021cb 100644
+--- a/node_modules/@deepseek-ai/dsh-sandbox/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-sandbox/src/index.ts
+@@ -17,6 +17,7 @@ export {
+   approveEscalation,
+   escalationHintMarker,
+   sandboxDenialMarker,
++  normalizeEscalationArgs,
+   sandboxPermissionsDescription,
+   validateEscalationArgs,
+ } from './escalation.ts'
+@@ -25,6 +26,7 @@ export type {
+   EscalationApprover,
+   EscalationOutcome,
+   EscalationRequest,
++  NormalizedEscalationArgs,
+   SandboxEscalationErrorCode,
+ } from './escalation.ts'
+ export { canonicalPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'

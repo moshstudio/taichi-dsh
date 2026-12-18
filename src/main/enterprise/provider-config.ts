@@ -61,14 +61,16 @@ export function ensureTaichiProvider(text: string, spec: TaichiProviderSpec): { 
     baseURL: spec.baseURL,
     // Gap between chunks, not the whole turn. A busy upstream or a long prompt
     // may sit well over a minute between tokens; cutting that off used to make
-    // the agent loop send the same prompt again.
+    // the agent loop send the same prompt again. That idle abort stays
+    // non-retryable: its upstream may still be generating.
     streamIdleTimeoutMs: 300_000,
-    // The gateway already fails over before any visible token. A second Desktop
-    // attempt would send the prompt again while the first upstream may still be generating.
+    // A stream that closes without finish_reason is TRANSPORT. The connection
+    // is already gone, often after a single whitespace token, so the same step
+    // is sent again. Two retries bound a gateway that keeps dropping the stream.
     retryPolicy: {
       mode: 'normal',
-      maxRetries: 0,
-      retryableCodes: ['TIMEOUT', 'TRANSPORT', 'SERVER', 'RATE_LIMIT', 'EMPTY_RESPONSE']
+      maxRetries: 2,
+      retryableCodes: ['TRANSPORT', 'SERVER', 'RATE_LIMIT', 'EMPTY_RESPONSE']
     },
     // Shared provider default only when every model agrees. Mixed catalogs rely
     // on per-model `reasoning` below so the UI still shows Medium/High instead of Default.

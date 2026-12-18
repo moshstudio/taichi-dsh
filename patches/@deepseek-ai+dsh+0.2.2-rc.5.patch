@@ -15,7 +15,7 @@ index 2296e66..ef17192 100644
 diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek-ai/dsh/package.json
 --- a/node_modules/@deepseek-ai/dsh/package.json
 +++ b/node_modules/@deepseek-ai/dsh/package.json
-@@ -116,6 +116,25 @@
+@@ -116,6 +116,26 @@
      "@deepseek-ai/dsh-experimental-forge-bundle": "0.2.2-rc.5",
      "@deepseek-ai/dsh-deepseek-chat-import": "0.2.2-rc.5"
    },
@@ -32,6 +32,7 @@ diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek
 +    "taichi-dshmarket": "1.77.1",
 +    "dsh-desktop-preset-transfer": "0.1.0",
 +    "dsh-taichi-image-generation": "0.1.0",
++    "dsh-taichi-context-window": "0.1.0",
 +    "react-dom": "18.3.1",
 +    "dsh-desktop-onboarding": "0.1.0",
 +    "dsh-desktop-workbenches": "0.1.0",

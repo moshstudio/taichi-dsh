@@ -1,0 +1,74 @@
+diff --git a/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js b/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js
+index b1970a7..4139af5 100644
+--- a/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js
+@@ -757,6 +757,40 @@ function routedTarget(session) {
+ function reservedCompletionTokens(header, defaultMaxTokens) {
+ 	return header.config.maxTokens ?? defaultMaxTokens ?? 0;
+ }
++/**
++* Shrink headroom for the window selected by `llm.contextWindowBudget`.
++* The summary cap follows the smaller headroom. A smaller `outputTokens`
++* lowers a stale completion reservation and is never used to raise one.
++* A failing lookup keeps the official policy.
++*/
++function applyWindowBudget(llm, policy, contextWindow, reserved) {
++	const budgetFn = llm == null ? void 0 : llm.contextWindowBudget;
++	if (typeof budgetFn !== "function" || !Number.isInteger(contextWindow) || contextWindow <= 0) return;
++	let budget;
++	try {
++		budget = budgetFn({
++			provider: policy.target == null ? void 0 : policy.target.provider,
++			model: policy.target == null ? void 0 : policy.target.model,
++			contextWindow
++		});
++	} catch {
++		return;
++	}
++	if (budget == null || typeof budget !== "object") return;
++	const headroom = budget.headroomTokens;
++	if (!Number.isInteger(headroom) || headroom < 0 || headroom >= policy.headroomTokens) return;
++	const summaryCap = Number.isInteger(policy.maxTokens) && policy.maxTokens > 0 ? Math.min(policy.maxTokens, headroom) : headroom;
++	const output = budget.outputTokens;
++	const nextReserved = Number.isInteger(output) && output > 0 && Number.isInteger(reserved) && output < reserved ? output : reserved;
++	return {
++		policy: {
++			...policy,
++			headroomTokens: headroom,
++			maxTokens: summaryCap
++		},
++		reserved: nextReserved
++	};
++}
+ /** Resolve the conversation target used to select an optional policy override. */
+ function conversationTarget(agent) {
+ 	const routed = routedTarget(agent.session);
+@@ -916,7 +950,16 @@ var BasicCompactionEngine = class extends CompactionEngine {
+ 	*/
+ 	async summarize(input, agent, signal) {
+ 		const target = conversationTarget(agent);
+-		const config = target === void 0 ? this.config : resolveTargetPolicy(this.config, target);
++		let config = target === void 0 ? this.config : resolveTargetPolicy(this.config, target);
++		if (target !== void 0) {
++			try {
++				const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal);
++				const tuned = applyWindowBudget(this.ctx.llm, config, info == null || info.context == null ? void 0 : info.context.contextWindow);
++				if (tuned !== void 0) config = tuned.policy;
++			} catch {
++				// Keep the official summary cap when the selected window cannot be read.
++			}
++		}
+ 		return summarizeWithLlm(this.ctx, config, input, agent, signal);
+ 	}
+ 	/**
+@@ -956,7 +999,9 @@ var BasicCompactionEngine = class extends CompactionEngine {
+ 		assertNoActiveCompaction(agent.session, "automatic pressure compaction");
+ 		const targetKey = `${target.provider}/${target.model}`;
+ 		if (info.context === void 0) throw new TargetPressureConfigError(targetKey, `compaction-basic: no context capacity for ${targetKey}; configure contextWindow on that adapter model`);
+-		const spec = resolveCompactSpec(policy, info.context.contextWindow, reservedCompletionTokens(header, info.defaultMaxTokens));
++		const reserved = reservedCompletionTokens(header, info.defaultMaxTokens);
++		const tuned = applyWindowBudget(this.ctx.llm, policy, info.context.contextWindow, reserved);
++		const spec = resolveCompactSpec(tuned === void 0 ? policy : tuned.policy, info.context.contextWindow, tuned === void 0 ? reserved : tuned.reserved);
+ 		if (measurement.totalTokens < spec.thresholdTokens) return null;
+ 		if (prune !== void 0) {
+ 			prune.pruneSession(agent.session);

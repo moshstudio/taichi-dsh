@@ -1,0 +1,55 @@
+{
+  "name": "dsh-taichi-context-window",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Built-in per-model context window for 太极-dsh. Vendored from https://github.com/luyiheng1111/dsh-context-window-picker at d6a543a657293f2eab1807e9a8c977049aa3b5dd and renamed so it can stay enabled beside that package.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "budget.js",
+    "budget.d.ts",
+    "limit.js",
+    "limit.d.ts",
+    "preferences.js",
+    "preferences.d.ts",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "immediately": true,
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "react",
+        "react-dom"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1 || ^4.1.0",
+    "@deepseek-ai/dsh-client-locale": "^0.2.2-rc.1 || ^0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-model-selection": "^0.2.2-rc.1 || ^0.2.2-rc.5",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

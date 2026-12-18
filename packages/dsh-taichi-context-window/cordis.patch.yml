@@ -1,0 +1,13 @@
+# Saved per provider id and model id. A market install of
+# dsh-context-window-picker uses id context-window-picker, so disabling that
+# package does not remove this row.
+- insert:
+    - id: taichi-context-window
+      name: dsh-taichi-context-window
+      config:
+        presets:
+          - 131072
+          - 262144
+          - 524288
+          - 1048576
+        minimumWindow: 131072

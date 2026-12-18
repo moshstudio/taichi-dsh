@@ -1,0 +1,86 @@
+diff --git a/node_modules/@deepseek-ai/dsh-tool-pwsh/lib/index.js b/node_modules/@deepseek-ai/dsh-tool-pwsh/lib/index.js
+index 55aaae9..a4e80ef 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-pwsh/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-pwsh/lib/index.js
+@@ -3,7 +3,7 @@ import z from "@deepseek-ai/schemastery";
+ import { TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
+ import { HarnessError } from "@deepseek-ai/dsh-llm";
+ import { JobError } from "@deepseek-ai/dsh-jobs";
+-import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
++import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, escalationHintMarker, normalizeEscalationArgs, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
+ import { subprocessSpawnFailure } from "@deepseek-ai/dsh-subprocess";
+ import { parseExitStatus } from "@deepseek-ai/dsh-shell";
+ //#region lib/types/background.js
+@@ -257,7 +257,6 @@ function validatePwshArgs(args) {
+ 	if (args.command.trim().length === 0) throw new ToolArgsError(["invalid command: expected a non-empty string"]);
+ 	if (args.description.trim().length === 0) throw new ToolArgsError(["invalid description: expected a non-empty string"]);
+ 	if (args.timeoutMs !== void 0 && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) throw new ToolArgsError([`invalid timeoutMs: expected a positive number, got ${JSON.stringify(args.timeoutMs)}`]);
+-	validateEscalationArgs(args.sandbox_permissions, args.justification);
+ }
+ function pwshDescription(windowsSandbox) {
+ 	const base = "Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment variables with `$env:NAME`. Managed `$env:DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.";
+@@ -521,7 +520,7 @@ function apply(ctx, config = {}) {
+ 					},
+ 					justification: {
+ 						type: "string",
+-						description: "Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. Use the language of the user’s current request."
++						description: "Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence for the user explaining why this exact command needs the wider access. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request."
+ 					}
+ 				} : {}
+ 			},
+@@ -653,7 +652,9 @@ function apply(ctx, config = {}) {
+ 			async execute(args, exec) {
+ 				validatePwshArgs(args);
+ 				const standingPolicy = resolveSandboxPolicy(exec);
+-				const approvedMode = args.sandbox_permissions !== void 0 && args.justification !== void 0 ? await approvePwshEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy) : void 0;
++				const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode);
++				validateEscalationArgs(escalation.sandboxPermissions, escalation.justification);
++				const approvedMode = escalation.sandboxPermissions !== void 0 && escalation.justification !== void 0 ? await approvePwshEscalation(escalation.sandboxPermissions, escalation.justification, exec, standingPolicy) : void 0;
+ 				const policy = approvedMode === void 0 ? standingPolicy : {
+ 					...standingPolicy,
+ 					mode: approvedMode
+diff --git a/node_modules/@deepseek-ai/dsh-tool-pwsh/src/index.ts b/node_modules/@deepseek-ai/dsh-tool-pwsh/src/index.ts
+index 1a5eac1..514ea47 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-pwsh/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-pwsh/src/index.ts
+@@ -33,7 +33,7 @@ import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
+ import type {} from '@deepseek-ai/dsh-shell-env'
+ import type {} from '@deepseek-ai/dsh-user-approval'
+ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+-import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
++import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, normalizeEscalationArgs, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+ import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
+ import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+ import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
+@@ -117,7 +117,6 @@ function validatePwshArgs(args: PwshToolArgs): void {
+   if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
+     throw new ToolArgsError([`invalid timeoutMs: expected a positive number, got ${JSON.stringify(args.timeoutMs)}`])
+   }
+-  validateEscalationArgs(args.sandbox_permissions, args.justification)
+ }
+ /* jscpd:ignore-end */
+ 
+@@ -436,8 +435,8 @@ export function apply(ctx: Context, config: Config = {}): void {
+           },
+           justification: {
+             type: 'string' as const,
+-            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
+-              + 'Use the language of the user’s current request.',
++            description: 'Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence for the user explaining why this exact command needs the wider access. '
++              + 'Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request.',
+           },
+         } : {},
+       },
+@@ -527,8 +526,10 @@ export function apply(ctx: Context, config: Config = {}): void {
+         validatePwshArgs(args)
+         // Description is display metadata; workdir defaults to the caller's session.
+         const standingPolicy = resolveSandboxPolicy(exec)
+-        const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
+-          ? await approvePwshEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy)
++        const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode)
++        validateEscalationArgs(escalation.sandboxPermissions, escalation.justification)
++        const approvedMode = escalation.sandboxPermissions !== undefined && escalation.justification !== undefined
++          ? await approvePwshEscalation(escalation.sandboxPermissions, escalation.justification, exec, standingPolicy)
+           : undefined
+         const policy = approvedMode === undefined
+           ? standingPolicy

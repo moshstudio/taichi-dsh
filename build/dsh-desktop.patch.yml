@@ -86,6 +86,18 @@
     - id: taichi-imagegen-diagnostics
       name: dsh-taichi-image-generation/diagnostics
 
+    # Per-model context window. Distinct from the community loader id
+    # `context-window-picker`, so disabling that package leaves this row on.
+    - id: taichi-context-window
+      name: dsh-taichi-context-window
+      config:
+        presets:
+          - 131072
+          - 262144
+          - 524288
+          - 1048576
+        minimumWindow: 131072
+
     # DSH PPT owns one direct PPTD workflow and one standard Composer client.
     # The package contains no Tencent editor runtime or SlideP route.
     - id: dsh-ppt-composer

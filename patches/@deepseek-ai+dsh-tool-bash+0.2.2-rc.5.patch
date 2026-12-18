@@ -1,0 +1,110 @@
+diff --git a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js b/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
+index 840d651..8328e12 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
+@@ -3,7 +3,7 @@ import { isAbsolute, sep } from "node:path";
+ import { TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
+ import { HarnessError } from "@deepseek-ai/dsh-llm";
+ import { JobError } from "@deepseek-ai/dsh-jobs";
+-import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
++import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, escalationHintMarker, normalizeEscalationArgs, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
+ import { subprocessSpawnFailure } from "@deepseek-ai/dsh-subprocess";
+ import { DSH_ENV_PREFIX, parseExitStatus } from "@deepseek-ai/dsh-shell";
+ //#region lib/types/background.js
+@@ -239,13 +239,10 @@ const Config = z.object({
+ 	enableRunInBackground: z.boolean().default(true),
+ 	promoteOnTimeout: z.boolean().default(true)
+ });
+-function validateBashArgs(args, effectiveMode) {
++function validateBashArgs(args) {
+ 	if (args.command.trim().length === 0) throw new ToolArgsError(["invalid command: expected a non-empty string"]);
+ 	if (args.description.trim().length === 0) throw new ToolArgsError(["invalid description: expected a non-empty string"]);
+ 	if (args.timeoutMs !== void 0 && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) throw new ToolArgsError([`invalid timeoutMs: expected a positive number, got ${JSON.stringify(args.timeoutMs)}`]);
+-	if (args.sandbox_permissions !== void 0 && args.sandbox_permissions === effectiveMode) return;
+-	const justification = args.sandbox_permissions === void 0 && args.justification?.trim() === "" ? void 0 : args.justification;
+-	validateEscalationArgs(args.sandbox_permissions, justification);
+ }
+ function bashDescription() {
+ 	return `Execute a bash command (\`bash -c\`) and return its stdout/stderr. Each call runs in a fresh shell; pass \`workdir\` instead of using \`cd\`. Managed \`$${DSH_ENV_PREFIX}*\` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. Provide \`description\` before \`command\` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. An unset variable expands to an empty string, so guard variables in such paths with \`\${VAR:?}\`. Commands may run under a file sandbox; a blocked file operation is reported as \`[sandbox: file access denied under <mode> mode]\`, a policy denial: do not retry another way.`;
+@@ -548,7 +545,7 @@ function apply(ctx, config = {}) {
+ 					},
+ 					justification: {
+ 						type: "string",
+-						description: "Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. Use the language of the user’s current request."
++						description: "Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence for the user explaining why this exact command needs the wider access. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request."
+ 					}
+ 				} : {}
+ 			},
+@@ -679,8 +676,10 @@ function apply(ctx, config = {}) {
+ 			},
+ 			async execute(args, exec) {
+ 				const standingPolicy = resolveSandboxPolicy(exec);
+-				validateBashArgs(args, standingPolicy?.mode);
+-				const approvedMode = args.sandbox_permissions !== void 0 && args.justification !== void 0 ? await approveBashEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy) : void 0;
++				validateBashArgs(args);
++				const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode);
++				validateEscalationArgs(escalation.sandboxPermissions, escalation.justification);
++				const approvedMode = escalation.sandboxPermissions !== void 0 && escalation.justification !== void 0 ? await approveBashEscalation(escalation.sandboxPermissions, escalation.justification, exec, standingPolicy) : void 0;
+ 				const policy = approvedMode === void 0 ? standingPolicy : {
+ 					...standingPolicy,
+ 					mode: approvedMode
+diff --git a/node_modules/@deepseek-ai/dsh-tool-bash/src/index.ts b/node_modules/@deepseek-ai/dsh-tool-bash/src/index.ts
+index f3e8b14..5543c52 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-bash/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-bash/src/index.ts
+@@ -24,7 +24,7 @@ import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
+ import type {} from '@deepseek-ai/dsh-user-approval'
+ import type {} from '@deepseek-ai/dsh-shell-env'
+ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+-import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
++import { ESCALATION_TARGETS, SandboxEscalationError, approveEscalation, normalizeEscalationArgs, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+ import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
+ import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+ import { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-shell'
+@@ -73,7 +73,7 @@ interface BashToolArgs {
+   justification?: string
+ }
+ 
+-function validateBashArgs(args: BashToolArgs, effectiveMode: SandboxMode | undefined): void {
++function validateBashArgs(args: BashToolArgs): void {
+   if (args.command.trim().length === 0) {
+     throw new ToolArgsError(['invalid command: expected a non-empty string'])
+   }
+@@ -83,11 +83,6 @@ function validateBashArgs(args: BashToolArgs, effectiveMode: SandboxMode | undef
+   if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
+     throw new ToolArgsError([`invalid timeoutMs: expected a positive number, got ${JSON.stringify(args.timeoutMs)}`])
+   }
+-  if (args.sandbox_permissions !== undefined && args.sandbox_permissions === effectiveMode) return
+-  const justification = args.sandbox_permissions === undefined && args.justification?.trim() === ''
+-    ? undefined
+-    : args.justification
+-  validateEscalationArgs(args.sandbox_permissions, justification)
+ }
+ 
+ function bashDescription(): string {
+@@ -419,8 +414,8 @@ export function apply(ctx: Context, config: Config = {}): void {
+           },
+           justification: {
+             type: 'string' as const,
+-            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
+-              + 'Use the language of the user’s current request.',
++            description: 'Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence for the user explaining why this exact command needs the wider access. '
++              + 'Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request.',
+           },
+         } : {},
+       },
+@@ -502,9 +497,11 @@ export function apply(ctx: Context, config: Config = {}): void {
+       async execute(args: BashToolArgs, exec) {
+         // Description is display metadata; workdir defaults to the caller's session.
+         const standingPolicy = resolveSandboxPolicy(exec)
+-        validateBashArgs(args, standingPolicy?.mode)
+-        const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
+-          ? await approveBashEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy)
++        validateBashArgs(args)
++        const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode)
++        validateEscalationArgs(escalation.sandboxPermissions, escalation.justification)
++        const approvedMode = escalation.sandboxPermissions !== undefined && escalation.justification !== undefined
++          ? await approveBashEscalation(escalation.sandboxPermissions, escalation.justification, exec, standingPolicy)
+           : undefined
+         const policy = approvedMode === undefined
+           ? standingPolicy

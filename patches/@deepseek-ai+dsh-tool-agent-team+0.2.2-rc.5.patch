@@ -1,0 +1,155 @@
+diff --git a/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/index.js b/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/index.js
+index 09dfb25..e807f32 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/index.js
+@@ -121,6 +121,16 @@ function callingAgent(agent, toolName) {
+ * @param ctx - context carrying Team, subagent, tool, and system prompt services.
+ * @param config - the empty plugin configuration; removed keys fail at load.
+ */
++function normalizeTeamTaskListFilters(args) {
++	const ownerSent = args.owner !== void 0;
++	const owner = typeof args.owner === "string" && args.owner.trim().length > 0 ? args.owner : void 0;
++	const unowned = args.unowned === false && ownerSent ? void 0 : args.unowned;
++	if (owner !== void 0 && unowned !== void 0) throw new Error("owner and unowned filters cannot be combined; omit one property. An empty owner is ignored, but unowned:false still selects tasks that have an owner when owner is omitted.");
++	return {
++		...owner === void 0 ? {} : { owner },
++		...unowned === void 0 ? {} : { unowned }
++	};
++}
+ function apply(ctx, config = {}) {
+ 	for (const key of REMOVED_CONFIG_KEYS) if (Object.hasOwn(config, key)) throw new Error(`tool-agent-team: ${key} is no longer supported; create teammates with a subagent tool`);
+ 	const withOwnerName = ({ ownerId, ownerName, ...task }) => ownerId === void 0 ? task : {
+@@ -192,11 +202,11 @@ function apply(ctx, config = {}) {
+ 			},
+ 			owner: {
+ 				type: "string",
+-				description: "Optional owner agent name filter; cannot be combined with unowned."
++				description: "Optional owner agent name filter. Omit the property to skip it; an empty string is ignored. Cannot be combined with unowned:true."
+ 			},
+ 			unowned: {
+ 				type: "boolean",
+-				description: "Filter tasks by whether they have no owner; cannot be combined with owner."
++				description: "Optional. true keeps tasks with no owner; false keeps tasks that have an owner. Omit the property to skip it. false sent together with owner is ignored. Cannot be combined with a non-empty owner when true."
+ 			},
+ 			ready: {
+ 				type: "boolean",
+@@ -219,9 +229,9 @@ function apply(ctx, config = {}) {
+ 			if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error("cursor must be a non-negative safe integer");
+ 			if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("limit must be an integer from 1 through 100");
+ 			const caller = callingAgent(exec.agent, "team_task_list");
+-			if (args.owner !== void 0 && args.unowned !== void 0) throw new Error("owner and unowned filters cannot be combined");
+-			const owner = args.owner === void 0 ? void 0 : await ctx.subagents.resolveName(caller, args.owner, exec.signal);
+-			const filtered = ctx.agentTeams.listTasks(caller).filter((task) => (args.status === void 0 || task.status === args.status) && (owner === void 0 || task.ownerId === owner) && (args.unowned === void 0 || task.ownerId === void 0 === args.unowned) && (args.ready === void 0 || task.ready === args.ready));
++			const filters = normalizeTeamTaskListFilters(args);
++			const owner = filters.owner === void 0 ? void 0 : await ctx.subagents.resolveName(caller, filters.owner, exec.signal);
++			const filtered = ctx.agentTeams.listTasks(caller).filter((task) => (args.status === void 0 || task.status === args.status) && (owner === void 0 || task.ownerId === owner) && (filters.unowned === void 0 || task.ownerId === void 0 === filters.unowned) && (args.ready === void 0 || task.ready === args.ready));
+ 			return {
+ 				tasks: filtered.slice(cursor, cursor + limit).map(withOwnerName),
+ 				...cursor + limit < filtered.length ? { nextCursor: cursor + limit } : {}
+@@ -314,4 +324,4 @@ function apply(ctx, config = {}) {
+ 	}), { when: ({ agent }) => enabled(agent) });
+ }
+ //#endregion
+-export { Config, apply, inject, name };
++export { Config, apply, inject, name, normalizeTeamTaskListFilters };
+diff --git a/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/types/index.d.ts
+index bb4578f..1df72fa 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-agent-team/lib/types/index.d.ts
+@@ -15,4 +15,23 @@ export declare const Config: z<Config>;
+  * @param config - the empty plugin configuration; removed keys fail at load.
+  */
+ export declare function apply(ctx: Context, config?: Config): void;
++/** List filters after placeholder owner and unowned values are collapsed. */
++export interface TeamTaskListFilters {
++    /** Owner name to resolve, when the call set a non-blank owner. */
++    owner?: string;
++    /** Unowned filter, when it was not a placeholder beside an owner key. */
++    unowned?: boolean;
++}
++/**
++ * Collapse placeholder `team_task_list` filters before the mutual-exclusion check.
++ * A blank owner is omitted. `unowned: false` sent beside an owner key is omitted.
++ * `unowned: false` alone still selects tasks that have an owner. A non-empty owner
++ * combined with `unowned: true` throws.
++ * @param args - raw owner and unowned arguments.
++ * @returns The filters execute should apply.
++ */
++export declare function normalizeTeamTaskListFilters(args: {
++    owner?: string;
++    unowned?: boolean;
++}): TeamTaskListFilters;
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/node_modules/@deepseek-ai/dsh-tool-agent-team/src/index.ts b/node_modules/@deepseek-ai/dsh-tool-agent-team/src/index.ts
+index da00f8f..a4129a9 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-agent-team/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-agent-team/src/index.ts
+@@ -91,6 +91,37 @@ function callingAgent(agent: Agent | undefined, toolName: string): Agent {
+  * @param ctx - context carrying Team, subagent, tool, and system prompt services.
+  * @param config - the empty plugin configuration; removed keys fail at load.
+  */
++/** List filters after placeholder owner and unowned values are collapsed. */
++export interface TeamTaskListFilters {
++  /** Owner name to resolve, when the call set a non-blank owner. */
++  owner?: string
++  /** Unowned filter, when it was not a placeholder beside an owner key. */
++  unowned?: boolean
++}
++
++/**
++ * Collapse placeholder `team_task_list` filters before the mutual-exclusion check.
++ * Models often emit every optional property: `""` for an unused owner and `false`
++ * for an unused unowned flag. A blank owner is omitted. `unowned: false` sent
++ * beside an owner key, including a blank one, is that placeholder. `unowned: false`
++ * alone still selects tasks that have an owner. A non-empty owner combined with
++ * `unowned: true` remains an error.
++ * @param args - raw owner and unowned arguments.
++ * @returns The filters execute should apply.
++ */
++export function normalizeTeamTaskListFilters(args: { owner?: string; unowned?: boolean }): TeamTaskListFilters {
++  const ownerSent = args.owner !== undefined
++  const owner = typeof args.owner === 'string' && args.owner.trim().length > 0 ? args.owner : undefined
++  const unowned = args.unowned === false && ownerSent ? undefined : args.unowned
++  if (owner !== undefined && unowned !== undefined) {
++    throw new Error('owner and unowned filters cannot be combined; omit one property. An empty owner is ignored, but unowned:false still selects tasks that have an owner when owner is omitted.')
++  }
++  return {
++    ...owner === undefined ? {} : { owner },
++    ...unowned === undefined ? {} : { unowned },
++  }
++}
++
+ export function apply(ctx: Context, config: Config = {}): void {
+   for (const key of REMOVED_CONFIG_KEYS) {
+     if (Object.hasOwn(config, key)) {
+@@ -149,8 +180,8 @@ export function apply(ctx: Context, config: Config = {}): void {
+         enum: ['pending', 'in_progress', 'completed'],
+         description: 'Optional exact status filter.',
+       },
+-      owner: { type: 'string', description: 'Optional owner agent name filter; cannot be combined with unowned.' },
+-      unowned: { type: 'boolean', description: 'Filter tasks by whether they have no owner; cannot be combined with owner.' },
++      owner: { type: 'string', description: 'Optional owner agent name filter. Omit the property to skip it; an empty string is ignored. Cannot be combined with unowned:true.' },
++      unowned: { type: 'boolean', description: 'Optional. true keeps tasks with no owner; false keeps tasks that have an owner. Omit the property to skip it. false sent together with owner is ignored. Cannot be combined with a non-empty owner when true.' },
+       ready: { type: 'boolean', description: 'Optional readiness filter.' },
+       cursor: { type: 'integer', description: 'Zero-based result offset. Defaults to 0.' },
+       limit: { type: 'integer', description: 'Number of rows, 1 through 100. Defaults to 50.' },
+@@ -164,14 +195,14 @@ export function apply(ctx: Context, config: Config = {}): void {
+       if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('cursor must be a non-negative safe integer')
+       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('limit must be an integer from 1 through 100')
+       const caller = callingAgent(exec.agent, 'team_task_list')
+-      if (args.owner !== undefined && args.unowned !== undefined) throw new Error('owner and unowned filters cannot be combined')
+-      const owner = args.owner === undefined
++      const filters = normalizeTeamTaskListFilters(args)
++      const owner = filters.owner === undefined
+         ? undefined
+-        : await ctx.subagents.resolveName(caller, args.owner, exec.signal)
++        : await ctx.subagents.resolveName(caller, filters.owner, exec.signal)
+       const filtered = ctx.agentTeams.listTasks(caller).filter(task =>
+         (args.status === undefined || task.status === args.status)
+         && (owner === undefined || task.ownerId === owner)
+-        && (args.unowned === undefined || (task.ownerId === undefined) === args.unowned)
++        && (filters.unowned === undefined || (task.ownerId === undefined) === filters.unowned)
+         && (args.ready === undefined || task.ready === args.ready))
+       const page = filtered.slice(cursor, cursor + limit)
+       return {

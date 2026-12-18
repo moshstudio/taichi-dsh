@@ -53,7 +53,7 @@ export interface AccountMediaTierPrice {
   credits: number
 }
 
-/** One image or video generation. `credits` is absent when the listing did not publish an integer price. */
+/** One image or video model. Image `credits` are per picture. Video `credits` are per second. Absent when the listing did not publish an integer price. */
 export interface AccountMediaModel {
   id: string
   name: string

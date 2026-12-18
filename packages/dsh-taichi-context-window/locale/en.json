@@ -1,0 +1,4 @@
+{
+  "name": "Context window",
+  "description": "Saves a context window per model in the current Profile and tightens max output to fit compaction."
+}

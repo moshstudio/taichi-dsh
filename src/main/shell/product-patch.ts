@@ -18,7 +18,8 @@ function hasEnterprisePlugin(): boolean {
  * The official sidebar brand is replaced by the product client UI.
  * The activity rail is part of the base overlay, including Safe Mode.
  * The normal profile also mounts workbenches, the plugin market installer,
- * the built-in taichi-dshmarket, Office, PPT, and the vendored image/video studio.
+ * the built-in taichi-dshmarket, Office, PPT, the vendored image/video studio,
+ * and the per-model context window.
  * Safe Mode keeps the account and brand overlay only.
  */
 // rc.5 account notifications require the official account settings client.
@@ -119,11 +120,23 @@ const DESKTOP_IMAGE_ROW = `    - id: taichi-imagegen
       name: dsh-taichi-image-generation/diagnostics
 `
 
+// Distinct from the community package's loader id `context-window-picker`.
+const DESKTOP_CONTEXT_WINDOW_ROW = `    - id: taichi-context-window
+      name: dsh-taichi-context-window
+      config:
+        presets:
+          - 131072
+          - 262144
+          - 524288
+          - 1048576
+        minimumWindow: 131072
+`
+
 export const DESKTOP_SAFE_PRODUCT_PATCH = DESKTOP_PRODUCT_PATCH_BASE
 
 export function buildDesktopProductPatch(): string {
   const enterprise = hasEnterprisePlugin() ? DESKTOP_ENTERPRISE_ROW : ''
-  return `${DESKTOP_PRODUCT_PATCH_BASE}${enterprise}${DESKTOP_WORKBENCH_ROW}${DESKTOP_MARKET_ROW}${DESKTOP_TAICHI_MARKET_ROW}${DESKTOP_OFFICE_ROW}${DESKTOP_PPT_ROW}${DESKTOP_IMAGE_ROW}${DESKTOP_OFFICE_OVERRIDES}`
+  return `${DESKTOP_PRODUCT_PATCH_BASE}${enterprise}${DESKTOP_WORKBENCH_ROW}${DESKTOP_MARKET_ROW}${DESKTOP_TAICHI_MARKET_ROW}${DESKTOP_OFFICE_ROW}${DESKTOP_PPT_ROW}${DESKTOP_IMAGE_ROW}${DESKTOP_CONTEXT_WINDOW_ROW}${DESKTOP_OFFICE_OVERRIDES}`
 }
 
 export const DESKTOP_PRODUCT_PATCH = buildDesktopProductPatch()

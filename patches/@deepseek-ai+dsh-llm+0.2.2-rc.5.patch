@@ -1,8 +1,24 @@
 diff --git a/node_modules/@deepseek-ai/dsh-llm/lib/index.js b/node_modules/@deepseek-ai/dsh-llm/lib/index.js
-index de7bc5a..7e56606 100644
+index de7bc5a..80a41a3 100644
 --- a/node_modules/@deepseek-ai/dsh-llm/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm/lib/index.js
-@@ -2116,7 +2116,9 @@ let LlmRuntime = (() => {
+@@ -6,6 +6,15 @@ import { brandString } from "@deepseek-ai/dsh-brand";
+ import z from "@deepseek-ai/schemastery";
+ import { MAX_TIMER_DELAY_MS } from "@deepseek-ai/dsh-timeout";
+ import { HarnessError } from "@deepseek-ai/dsh-error";
++/**
++ * Lower an explicit request maxTokens. An omitted value stays omitted so the
++ * adapter default (already reduced on the model info) is what the next turn
++ * can drop. A lower explicit cap is never raised.
++ */
++function cappedRequestMaxTokens(config, limitedMaxTokens) {
++	if (config == null || !Number.isInteger(config.maxTokens) || !Number.isInteger(limitedMaxTokens) || limitedMaxTokens === config.maxTokens) return config;
++	return { ...config, maxTokens: limitedMaxTokens };
++}
+ //#region lib/types/message.js
+ /** Message value types, identity, and immutable construction helpers. */
+ /**
+@@ -2116,7 +2125,9 @@ let LlmRuntime = (() => {
  					...model.name === void 0 ? {} : { name: model.name },
  					...model.contextWindow === void 0 ? {} : { contextWindow: model.contextWindow },
  					...model.maxTokens === void 0 ? {} : { maxTokens: model.maxTokens },
@@ -13,6 +29,69 @@ index de7bc5a..7e56606 100644
  				});
  			}
  			return models;
+@@ -2219,8 +2230,39 @@ let LlmRuntime = (() => {
+ 		* @param signal - optional cancellation for adapter-owned asynchronous lookup.
+ 		* @returns exact model identity plus available context and reasoning metadata.
+ 		*/
++		applyContextWindowLimit(info, requestedMaxTokens, raw) {
++			const limit = this.contextWindowLimit;
++			if (typeof limit !== "function" || info == null) return { info, maxTokens: requestedMaxTokens };
++			let result;
++			try {
++				result = limit({
++					provider: info.provider,
++					model: info.id,
++					contextWindow: info.context?.contextWindow,
++					defaultMaxTokens: info.defaultMaxTokens,
++					requestedMaxTokens,
++					raw: raw === true
++				});
++			} catch {
++				return { info, maxTokens: requestedMaxTokens };
++			}
++			if (result == null || typeof result !== "object") return { info, maxTokens: requestedMaxTokens };
++			let next = info;
++			const window = result.contextWindow;
++			if (Number.isInteger(window) && window > 0 && info.context != null && Number.isInteger(info.context.contextWindow) && window < info.context.contextWindow) {
++				next = { ...info, context: { ...info.context, contextWindow: window } };
++			}
++			const cap = result.maxTokens;
++			let maxTokens = requestedMaxTokens;
++			if (Number.isInteger(cap) && cap > 0) {
++				if (next.defaultMaxTokens !== void 0 && cap < next.defaultMaxTokens) next = { ...next, defaultMaxTokens: cap };
++				if (Number.isInteger(maxTokens) && maxTokens > cap) maxTokens = cap;
++			}
++			return { info: next, maxTokens };
++		}
+ 		async resolveModelInfo(provider, model, signal) {
+-			return this.resolveModelInfoFor(this.registration(provider), model, signal);
++			const info = await this.resolveModelInfoFor(this.registration(provider), model, signal);
++			return this.applyContextWindowLimit(info, void 0, true).info;
+ 		}
+ 		async resolveModelInfoFor(registration, model, signal) {
+ 			const resolved = await registration.adapter.resolveModel(registration.provider.id, model, signal);
+@@ -2334,12 +2376,18 @@ let LlmRuntime = (() => {
+ 			const registration = this.registration(provider);
+ 			const adapterCall = await registration.adapter.prepareCall(provider, model, signal);
+ 			signal?.throwIfAborted();
+-			const modelInfo = this.normalizeModelInfo(registration, model, adapterCall.model);
+-			const proposed = configure === void 0 ? config : {
+-				...configure(deepFreeze(structuredClone(controls)), deepFreeze(modelInfo)),
++			const rawInfo = this.normalizeModelInfo(registration, model, adapterCall.model);
++			const limited = this.applyContextWindowLimit(rawInfo, config.maxTokens, true);
++			const modelInfo = limited.info;
++			const limitedConfig = cappedRequestMaxTokens(config, limited.maxTokens);
++			const limitedControls = cappedRequestMaxTokens(controls, limited.maxTokens);
++			const proposedRaw = configure === void 0 ? limitedConfig : {
++				...configure(deepFreeze(structuredClone(limitedControls)), deepFreeze(modelInfo)),
+ 				provider,
+ 				model
+ 			};
++			const recapped = this.applyContextWindowLimit(modelInfo, proposedRaw.maxTokens, false);
++			const proposed = cappedRequestMaxTokens(proposedRaw, recapped.maxTokens);
+ 			signal?.throwIfAborted();
+ 			const resolved = this.resolveCallWithInfo(proposed, modelInfo);
+ 			const resolvedConfig = deepFreeze(structuredClone(resolved.config));
 diff --git a/node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts b/node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts
 index 97fa33b..e33b983 100644
 --- a/node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts

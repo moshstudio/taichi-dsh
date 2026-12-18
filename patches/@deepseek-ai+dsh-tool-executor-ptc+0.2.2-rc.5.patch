@@ -1,0 +1,150 @@
+diff --git a/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/index.js b/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/index.js
+index 7772129..5e44305 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/index.js
+@@ -3,7 +3,7 @@ import { RUN_CODE_NAME, RUN_CODE_NAME as RUN_CODE_NAME$1, TOOL_ABORTED, ToolNotF
+ import { ToolExecutionPipeline, executeToolBatch, toolErrorMessage } from "@deepseek-ai/dsh-tools/pipeline";
+ import { symbols } from "@deepseek-ai/cordis";
+ import { brandString } from "@deepseek-ai/dsh-brand";
+-import { ESCALATION_TARGETS, approveEscalation, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
++import { ESCALATION_TARGETS, approveEscalation, normalizeEscalationArgs, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
+ import { deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+ import { scopeTarget } from "@deepseek-ai/dsh-scope";
+ import z from "@deepseek-ai/schemastery";
+@@ -105,11 +105,11 @@ const RUN_CODE_CONTROLS = {
+ 	sandbox_permissions: {
+ 		type: "string",
+ 		enum: [...ESCALATION_TARGETS],
+-		description: "Wider sandbox mode for this complete program execution; requires justification and approval."
++		description: "Wider sandbox mode for this complete program execution. Omit on the first attempt; repeating the current mode is ignored. A wider mode requires justification and approval."
+ 	},
+ 	justification: {
+ 		type: "string",
+-		description: "Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request."
++		description: "Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence shown to the user. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request."
+ 	}
+ };
+ function controlParameters(runtime) {
+@@ -349,16 +349,17 @@ function createRunCodeTool(ctx, executor, config, calls) {
+ 			if (args.description.trim().length === 0) throw new Error("invalid description: expected a non-empty string");
+ 			const runtime = requirePtcRuntime(ctx);
+ 			const run = async (callSignal) => {
+-				validateEscalationArgs(args.sandbox_permissions, args.justification);
+ 				if (args.timeoutMs !== void 0 && runtime.timeout === void 0) throw new Error("timeoutMs is not available for this PTC runtime");
+ 				if (args.timeoutMs !== void 0 && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) throw new Error("invalid timeoutMs: expected a positive finite number");
+ 				const standingPolicy = runtime.sandboxMode === void 0 ? void 0 : resolveSandboxPolicy(ctx, exec);
++				const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode);
++				validateEscalationArgs(escalation.sandboxPermissions, escalation.justification);
+ 				let policy = standingPolicy;
+-				if (args.sandbox_permissions !== void 0 && args.justification !== void 0) {
++				if (escalation.sandboxPermissions !== void 0 && escalation.justification !== void 0) {
+ 					if (standingPolicy === void 0) throw new Error("sandbox_permissions is not available for this PTC runtime");
+ 					const approvedMode = await approveEscalation({
+-						requestedMode: args.sandbox_permissions,
+-						justification: args.justification,
++						requestedMode: escalation.sandboxPermissions,
++						justification: escalation.justification,
+ 						effectiveMode: standingPolicy.mode,
+ 						subject: "program"
+ 					}, {
+diff --git a/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/types/ptc.js b/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/types/ptc.js
+index d874ebb..c807895 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/types/ptc.js
++++ b/node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/types/ptc.js
+@@ -8,7 +8,7 @@
+ import { symbols } from '@deepseek-ai/cordis';
+ import { brandString } from '@deepseek-ai/dsh-brand';
+ import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm';
+-import { approveEscalation, ESCALATION_TARGETS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox';
++import { approveEscalation, ESCALATION_TARGETS, normalizeEscalationArgs, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox';
+ import { deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values';
+ import { defineTool, parameterSchemaSpecToJsonSchema, RUN_CODE_NAME, TOOL_ABORTED } from '@deepseek-ai/dsh-tools';
+ import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline';
+@@ -69,8 +69,8 @@ const RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION = 'Clear, concise description of wh
+     + '"Read failing test and its fixture"; "Rename config key in every cordis.yml".';
+ const RUN_CODE_CONTROLS = {
+     timeoutMs: { type: 'number', description: 'Positive elapsed-time budget in milliseconds, capped by the deployment maximum.' },
+-    sandbox_permissions: { type: 'string', enum: [...ESCALATION_TARGETS], description: 'Wider sandbox mode for this complete program execution; requires justification and approval.' },
+-    justification: { type: 'string', description: 'Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request.' },
++    sandbox_permissions: { type: 'string', enum: [...ESCALATION_TARGETS], description: 'Wider sandbox mode for this complete program execution. Omit on the first attempt; repeating the current mode is ignored. A wider mode requires justification and approval.' },
++    justification: { type: 'string', description: 'Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence shown to the user. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request.' },
+ };
+ function controlParameters(runtime) {
+     return {
+@@ -289,7 +289,6 @@ export function createRunCodeTool(ctx, executor, config, calls) {
+             }
+             const runtime = requirePtcRuntime(ctx);
+             const run = async (callSignal) => {
+-                validateEscalationArgs(args.sandbox_permissions, args.justification);
+                 if (args.timeoutMs !== undefined && runtime.timeout === undefined) {
+                     throw new Error('timeoutMs is not available for this PTC runtime');
+                 }
+@@ -297,13 +296,15 @@ export function createRunCodeTool(ctx, executor, config, calls) {
+                     throw new Error('invalid timeoutMs: expected a positive finite number');
+                 }
+                 const standingPolicy = runtime.sandboxMode === undefined ? undefined : resolveSandboxPolicy(ctx, exec);
++                const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode);
++                validateEscalationArgs(escalation.sandboxPermissions, escalation.justification);
+                 let policy = standingPolicy;
+-                if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
++                if (escalation.sandboxPermissions !== undefined && escalation.justification !== undefined) {
+                     if (standingPolicy === undefined)
+                         throw new Error('sandbox_permissions is not available for this PTC runtime');
+                     const approvedMode = await approveEscalation({
+-                        requestedMode: args.sandbox_permissions,
+-                        justification: args.justification,
++                        requestedMode: escalation.sandboxPermissions,
++                        justification: escalation.justification,
+                         effectiveMode: standingPolicy.mode,
+                         subject: 'program',
+                     }, {
+diff --git a/node_modules/@deepseek-ai/dsh-tool-executor-ptc/src/ptc.ts b/node_modules/@deepseek-ai/dsh-tool-executor-ptc/src/ptc.ts
+index f509c26..e46e815 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-executor-ptc/src/ptc.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-executor-ptc/src/ptc.ts
+@@ -13,7 +13,7 @@ import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
+ 
+ import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
+ import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+-import { approveEscalation, ESCALATION_TARGETS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
++import { approveEscalation, ESCALATION_TARGETS, normalizeEscalationArgs, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+ import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+ import type {} from '@deepseek-ai/dsh-user-approval'
+ import type {} from '@deepseek-ai/dsh-working-directory'
+@@ -104,8 +104,8 @@ const RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION
+ 
+ const RUN_CODE_CONTROLS = {
+   timeoutMs: { type: 'number', description: 'Positive elapsed-time budget in milliseconds, capped by the deployment maximum.' },
+-  sandbox_permissions: { type: 'string', enum: [...ESCALATION_TARGETS], description: 'Wider sandbox mode for this complete program execution; requires justification and approval.' },
+-  justification: { type: 'string', description: 'Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request.' },
++  sandbox_permissions: { type: 'string', enum: [...ESCALATION_TARGETS], description: 'Wider sandbox mode for this complete program execution. Omit on the first attempt; repeating the current mode is ignored. A wider mode requires justification and approval.' },
++  justification: { type: 'string', description: 'Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence shown to the user. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request.' },
+ } as const
+ 
+ function controlParameters(runtime: PtcRuntime) {
+@@ -347,7 +347,6 @@ export function createRunCodeTool(
+       }
+       const runtime = requirePtcRuntime(ctx)
+       const run = async (callSignal: AbortSignal): Promise<RunCodeOutput> => {
+-        validateEscalationArgs(args.sandbox_permissions, args.justification)
+         if (args.timeoutMs !== undefined && runtime.timeout === undefined) {
+           throw new Error('timeoutMs is not available for this PTC runtime')
+         }
+@@ -355,12 +354,14 @@ export function createRunCodeTool(
+           throw new Error('invalid timeoutMs: expected a positive finite number')
+         }
+         const standingPolicy = runtime.sandboxMode === undefined ? undefined : resolveSandboxPolicy(ctx, exec)
++        const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode)
++        validateEscalationArgs(escalation.sandboxPermissions, escalation.justification)
+         let policy = standingPolicy
+-        if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
++        if (escalation.sandboxPermissions !== undefined && escalation.justification !== undefined) {
+           if (standingPolicy === undefined) throw new Error('sandbox_permissions is not available for this PTC runtime')
+           const approvedMode = await approveEscalation({
+-            requestedMode: args.sandbox_permissions,
+-            justification: args.justification,
++            requestedMode: escalation.sandboxPermissions,
++            justification: escalation.justification,
+             effectiveMode: standingPolicy.mode,
+             subject: 'program',
+           }, {

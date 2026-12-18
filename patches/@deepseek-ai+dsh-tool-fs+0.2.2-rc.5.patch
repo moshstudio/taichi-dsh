@@ -1,0 +1,114 @@
+diff --git a/node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js b/node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js
+index d323382..04822a3 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js
+@@ -9,7 +9,7 @@ import { HarnessError } from "@deepseek-ai/dsh-llm";
+ import { basename, extname } from "node:path";
+ import { AttachmentError, AttachmentId } from "@deepseek-ai/dsh-attachment";
+ import { HarnessError as HarnessError$1 } from "@deepseek-ai/dsh-error";
+-import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
++import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, normalizeEscalationArgs, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from "@deepseek-ai/dsh-sandbox";
+ //#region lib/types/read-render.js
+ /**
+ * Pure read presentation: turn provider-decoded text into a bounded, line-numbered window and
+@@ -266,7 +266,7 @@ function applyReadTool(ctx, caps) {
+ 			},
+ 			limit: {
+ 				type: "number",
+-				description: `Maximum number of lines to return. Defaults to ${caps.limit}.`
++				description: `Maximum and default are both ${caps.limit} lines. Do not send a larger limit; it is rejected. Omit limit to use the default, and pass a higher offset to continue a longer file.`
+ 			}
+ 		},
+ 		output: {
+@@ -1940,7 +1940,7 @@ var FsSandboxController = class {
+ 			},
+ 			justification: {
+ 				type: "string",
+-				description: "Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access. Use the language of the user’s current request."
++				description: "Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence for the user explaining why this exact file operation needs the wider access. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request."
+ 			}
+ 		};
+ 	}
+@@ -1960,15 +1960,14 @@ var FsSandboxController = class {
+ 	*/
+ 	async resolvePolicy(toolName, args, exec) {
+ 		const standingPolicy = this.policy?.resolve({ ...exec.agent ? { session: exec.agent.session } : {} });
+-		if (args.sandbox_permissions !== void 0 && args.sandbox_permissions === standingPolicy?.mode) return standingPolicy;
+-		const justification = args.sandbox_permissions === void 0 && args.justification?.trim() === "" ? void 0 : args.justification;
+-		validateEscalationArgs(args.sandbox_permissions, justification);
+-		if (args.sandbox_permissions === void 0 || args.justification === void 0) return standingPolicy;
++		const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode);
++		validateEscalationArgs(escalation.sandboxPermissions, escalation.justification);
++		if (escalation.sandboxPermissions === void 0 || escalation.justification === void 0) return standingPolicy;
+ 		if (this.escalationModes.length === 0) throw new ToolArgsError(["sandbox_permissions is not available in this composition (no sandboxing filesystem to escalate)"]);
+ 		const policy = standingPolicy;
+ 		const approvedMode = await approveEscalation({
+-			requestedMode: args.sandbox_permissions,
+-			justification: args.justification,
++			requestedMode: escalation.sandboxPermissions,
++			justification: escalation.justification,
+ 			effectiveMode: policy.mode,
+ 			subject: "operation"
+ 		}, {
+diff --git a/node_modules/@deepseek-ai/dsh-tool-fs/src/read.ts b/node_modules/@deepseek-ai/dsh-tool-fs/src/read.ts
+index fcd42c3..fee15f4 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-fs/src/read.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-fs/src/read.ts
+@@ -80,7 +80,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps): void {
+     parameters: {
+       file_path: { type: 'string', required: true, description: 'Path to read, resolved by the filesystem backend.' },
+       offset: { type: 'number', description: '1-based first line to return. Defaults to 1.' },
+-      limit: { type: 'number', description: `Maximum number of lines to return. Defaults to ${caps.limit}.` },
++      limit: { type: 'number', description: `Maximum and default are both ${caps.limit} lines. Do not send a larger limit; it is rejected. Omit limit to use the default, and pass a higher offset to continue a longer file.` },
+     },
+     output: {
+       schema: {
+diff --git a/node_modules/@deepseek-ai/dsh-tool-fs/src/sandbox.ts b/node_modules/@deepseek-ai/dsh-tool-fs/src/sandbox.ts
+index 08b776f..d4f5187 100644
+--- a/node_modules/@deepseek-ai/dsh-tool-fs/src/sandbox.ts
++++ b/node_modules/@deepseek-ai/dsh-tool-fs/src/sandbox.ts
+@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
+ import { ToolArgsError } from '@deepseek-ai/dsh-tools'
+ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
+ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+-import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
++import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, normalizeEscalationArgs, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+ import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+ import { FsError } from '@deepseek-ai/dsh-fs'
+ 
+@@ -66,8 +66,8 @@ export class FsSandboxController {
+       },
+       justification: {
+         type: 'string',
+-        description: 'Required with sandbox_permissions: one sentence for the user explaining '
+-          + 'why this exact file operation needs the wider access. Use the language of the user’s current request.',
++        description: 'Required only when sandbox_permissions asks for a mode wider than the current one: one non-empty sentence for the user explaining '
++          + 'why this exact file operation needs the wider access. Omit this field otherwise; repeating the current mode is ignored, and an empty string is not a sentence. Use the language of the user’s current request.',
+       },
+     }
+   }
+@@ -88,12 +88,9 @@ export class FsSandboxController {
+    */
+   async resolvePolicy(toolName: string, args: FsEscalationArgs, exec: ToolExecution): Promise<SandboxExecutionPolicy | undefined> {
+     const standingPolicy = this.policy?.resolve({ ...exec.agent ? { session: exec.agent.session } : {} })
+-    if (args.sandbox_permissions !== undefined && args.sandbox_permissions === standingPolicy?.mode) return standingPolicy
+-    const justification = args.sandbox_permissions === undefined && args.justification?.trim() === ''
+-      ? undefined
+-      : args.justification
+-    validateEscalationArgs(args.sandbox_permissions, justification)
+-    if (args.sandbox_permissions === undefined || args.justification === undefined) {
++    const escalation = normalizeEscalationArgs(args.sandbox_permissions, args.justification, standingPolicy?.mode)
++    validateEscalationArgs(escalation.sandboxPermissions, escalation.justification)
++    if (escalation.sandboxPermissions === undefined || escalation.justification === undefined) {
+       return standingPolicy
+     }
+     if (this.escalationModes.length === 0) {
+@@ -101,7 +98,7 @@ export class FsSandboxController {
+     }
+     const policy = standingPolicy as SandboxExecutionPolicy
+     const approvedMode = await approveEscalation(
+-      { requestedMode: args.sandbox_permissions, justification: args.justification, effectiveMode: policy.mode, subject: 'operation' },
++      { requestedMode: escalation.sandboxPermissions, justification: escalation.justification, effectiveMode: policy.mode, subject: 'operation' },
+       {
+         approver: this.ctx.get('approval'),
+         agent: exec.agent,
