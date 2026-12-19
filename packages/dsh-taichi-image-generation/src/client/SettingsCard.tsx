@@ -20,7 +20,7 @@ import { CardForm, booleanField, secretField, textField, type CardActions, type 
 import { ChannelsForm, type ChannelDraft, type ChannelIssue, type ChannelsFormActions, type ChannelsFormState, type ChannelsSaveOutcome } from './channels-form.ts'
 import type { ImageGenScope } from './settings-scope.ts'
 import { describeModel, modelFamily } from '../model-catalog.ts'
-import { DEFAULT_VIDEO_MODELS, describeVideoModel } from '../video-model-catalog.ts'
+import { DEFAULT_VIDEO_MODELS, describePublishedVideoModel } from '../video-model-catalog.ts'
 import { IMAGE_MODEL_API, PLUGIN_VERSION, PRESETS_API, PROMPT_ENHANCE_API, USAGE_API, CANVAS_SKILL_API, SUBSCRIPTION_API, SUBSCRIPTION_PROVIDERS, SUBSCRIPTION_PROVIDER_DISPLAY_NAMES, DEFAULT_SUBSCRIPTION_MODELS, EXPERIMENTAL_SUBSCRIPTION_PROVIDERS, isChatCompletionsUrl, isSubscriptionProvider, resolveChannelProtocol, type ModelMapping, type PresetProviderView, type SubscriptionProvider } from '../protocol.ts'
 import type { ImageGenKey } from './locales.ts'
 import { tt, type TranslateValues } from './helpers.ts'
@@ -2131,7 +2131,7 @@ function ChannelEditor(props: {
             : (
               <ul className={css.modelRows}>
                 {(channel.videoModels ?? []).map((model, index) => {
-                  const entry = describeVideoModel(model.id || model.alias)
+                  const entry = describePublishedVideoModel(model.id || model.alias)
                   return (
                     <li key={`v-${model.alias}-${index}`} className={css.modelRow} data-editing={editingVideoIndex === index ? '' : undefined}>
                       {editingVideoIndex === index ? (

@@ -16,6 +16,7 @@ import {
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SettingsScope, SettingsScopeSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ImageCatalogModel } from '../image-request-options.ts'
+import type { PublishedVideoCapability } from '../video-model-catalog.ts'
 import { SETTINGS_API, type ChannelConfig } from '../protocol.ts'
 
 /** One cascading-picker group: a configured channel and its model aliases. */
@@ -44,6 +45,8 @@ export interface ImageGenConfig {
   defaultModel?: string
   /** Taichi models published for the picker, including each model's options. */
   imageCatalog?: ImageCatalogModel[]
+  /** Taichi video models published by the gateway, including durations and sizes. */
+  videoCatalog?: PublishedVideoCapability[]
   /**
    * Desktop account session is present in the host. The access token is not
    * copied into channel secrets, so this flag is the panel's sign-in signal.

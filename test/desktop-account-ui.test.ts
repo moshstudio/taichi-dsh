@@ -980,6 +980,10 @@ describe('desktop account page', () => {
           daily: [
             { date: shanghaiDay(-1), consumed: 0, recharged: 600, count: 0 },
             { date: shanghaiDay(0), consumed: 30, recharged: 100, count: 1 }
+          ],
+          hourly: [
+            { hour: `${shanghaiDay(-1)}T10`, consumed: 0, recharged: 600, count: 0 },
+            { hour: `${shanghaiDay(0)}T15`, consumed: 30, recharged: 100, count: 1 }
           ]
         }
       })
@@ -1029,7 +1033,12 @@ describe('desktop account page', () => {
     const today = rerender().tree
     expect(nodes(today, node => node.props['data-dsh-account-stat-value'] === 'true').map(node => node.children)).toEqual([['30'], ['100'], ['1']])
     expect(nodes(today, node => node.type === 'svg')).toHaveLength(1)
-    choose(today, 'rangeAll')
+    const todayTips = nodes(today, node => node.props['data-dsh-account-chart-tip'] === 'true')
+    expect(todayTips).toHaveLength(24)
+    expect(todayTips.flatMap(node => node.children)).toContain(`${shanghaiDay(0)} 15:00`)
+    expect(todayTips.flatMap(node => node.children)).toContain('30')
+    expect(nodes(today, node => node.type === 'text').flatMap(node => node.children)).toEqual(expect.arrayContaining(['00', '23']))
+    choose(today, 'range90')
     const entire = rerender().tree
     expect(nodes(entire, node => node.props['data-dsh-account-stat-value'] === 'true').map(node => node.children)).toEqual([['30'], ['700'], ['1']])
     expect(nodes(open, node => node.children.includes('−30'))).toHaveLength(0)

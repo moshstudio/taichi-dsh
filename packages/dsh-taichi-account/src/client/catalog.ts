@@ -69,6 +69,13 @@ export interface CreditDay {
   count: number
 }
 
+export interface CreditHour {
+  hour: string
+  consumed: number
+  recharged: number
+  count: number
+}
+
 export interface CreditSummary {
   consumed: number
   recharged: number
@@ -76,6 +83,7 @@ export interface CreditSummary {
   consumption: CreditUse[]
   recharge: CreditGrant[]
   daily: CreditDay[]
+  hourly?: CreditHour[]
 }
 
 export interface ProfileFlags {
@@ -92,7 +100,7 @@ export interface VendorGroup {
   models: CatalogModel[]
 }
 
-export type RangeKind = 'today' | 'yesterday' | '7' | '30' | 'all'
+export type RangeKind = 'today' | 'yesterday' | '7' | '30' | '90'
 
 export interface RangeStats {
   consumed: number
@@ -461,6 +469,28 @@ function readCreditDays(value: unknown): CreditDay[] | undefined {
   return days
 }
 
+function readCreditHour(value: unknown): CreditHour | undefined {
+  const record = asRecord(value)
+  if (record === undefined || typeof record.hour !== 'string' || !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3])$/u.test(record.hour)) return undefined
+  const consumed = wholeCredit(record.consumed)
+  const recharged = wholeCredit(record.recharged)
+  const count = wholeCredit(record.count)
+  if (consumed === undefined || recharged === undefined || count === undefined) return undefined
+  return { hour: record.hour, consumed, recharged, count }
+}
+
+function readCreditHours(value: unknown): CreditHour[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) return undefined
+  const hours: CreditHour[] = []
+  for (const item of value.slice(-48)) {
+    const hour = readCreditHour(item)
+    if (!hour) return undefined
+    hours.push(hour)
+  }
+  return hours
+}
+
 function readCreditUse(value: unknown): CreditUse[] {
   const record = asRecord(value)
   if (record === undefined) return []
@@ -491,14 +521,17 @@ export function accountCredits(value: unknown): CreditSummary | undefined {
   if (consumed === undefined || recharged === undefined || usageCount === undefined) return undefined
   if (!Array.isArray(record.consumption) || !Array.isArray(record.recharge)) return undefined
   const daily = readCreditDays(record.daily)
+  const hourly = readCreditHours(record.hourly)
   if (!daily) return undefined
+  if (record.hourly !== undefined && !hourly) return undefined
   return {
     consumed,
     recharged,
     usageCount,
     consumption: record.consumption.flatMap(readCreditUse),
     recharge: record.recharge.flatMap(readCreditGrant),
-    daily
+    daily,
+    ...(hourly ? { hourly } : {})
   }
 }
 
@@ -518,23 +551,49 @@ export function shiftDate(iso: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-function rangeBounds(range: RangeKind, today: string, daily: CreditDay[]): [string, string] {
+function rangeBounds(range: RangeKind, today: string): [string, string] {
   if (range === 'today') return [today, today]
   if (range === 'yesterday') {
     const day = shiftDate(today, -1)
     return [day, day]
   }
   if (range === '30') return [shiftDate(today, -29), today]
-  if (range === 'all') {
-    const first = daily[0]?.date
-    return [first && first < today ? first : today, today]
-  }
+  if (range === '90') return [shiftDate(today, -89), today]
   return [shiftDate(today, -6), today]
+}
+
+function hourKey(day: string, hour: number): string {
+  return `${day}T${String(hour).padStart(2, '0')}`
+}
+
+function hourlyPoints(day: string, hourly: CreditHour[]): CreditDay[] {
+  const byHour = new Map(hourly.filter(item => item.hour.startsWith(`${day}T`)).map(item => [item.hour, item]))
+  const points: CreditDay[] = []
+  for (let hour = 0; hour < 24; hour += 1) {
+    const key = hourKey(day, hour)
+    const item = byHour.get(key)
+    points.push({
+      date: key,
+      consumed: item?.consumed ?? 0,
+      recharged: item?.recharged ?? 0,
+      count: item?.count ?? 0
+    })
+  }
+  return points
+}
+
+export function chartAxisLabel(key: string): string {
+  return /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3])$/u.test(key) ? key.slice(11) : key.slice(5)
+}
+
+export function chartPointLabel(key: string): string {
+  return /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3])$/u.test(key) ? `${key.slice(0, 10)} ${key.slice(11)}:00` : key
 }
 
 export function rangeStats(credits: CreditSummary, range: RangeKind): RangeStats {
   const daily = [...credits.daily].sort((left, right) => left.date < right.date ? -1 : left.date > right.date ? 1 : 0)
-  const [start, end] = rangeBounds(range, shanghaiToday(), daily)
+  const today = shanghaiToday()
+  const [start, end] = rangeBounds(range, today)
   const byDate = new Map(daily.map(day => [day.date, day]))
   const points: CreditDay[] = []
   let consumed = 0
@@ -548,6 +607,9 @@ export function rangeStats(credits: CreditSummary, range: RangeKind): RangeStats
     count += day.count
     points.push(day)
     cursor = shiftDate(cursor, 1)
+  }
+  if ((range === 'today' || range === 'yesterday') && credits.hourly) {
+    return { consumed, recharged, count, points: hourlyPoints(start, credits.hourly) }
   }
   return { consumed, recharged, count, points: points.length > 400 ? points.slice(-400) : points }
 }
@@ -674,6 +736,6 @@ export function initialOf(email: string): string {
 }
 
 export function activeRange(range: string): RangeKind {
-  if (range === 'today' || range === 'yesterday' || range === '30' || range === 'all') return range
+  if (range === 'today' || range === 'yesterday' || range === '30' || range === '90') return range
   return '7'
 }

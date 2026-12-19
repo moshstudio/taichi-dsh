@@ -22,7 +22,8 @@
 
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { CanvasAssetRef, CanvasDocument, CanvasLayerKind, CanvasNode, CanvasPoseRig, CanvasPromptSetItem, CanvasRect, CanvasSketchStroke } from '../../protocol.ts'
+import type { CanvasAssetRef, CanvasDocument, CanvasLayerKind, CanvasNode, CanvasPoseRig, CanvasPromptSetItem, CanvasRect, CanvasSketchStroke, ChannelConfig } from '../../protocol.ts'
+import type { PublishedVideoCapability } from '../../video-model-catalog.ts'
 import type { ImageGenApi } from '../api.ts'
 import { ErrorDetail } from '../ErrorDetail.tsx'
 import { tt } from '../helpers.ts'
@@ -91,6 +92,8 @@ export interface NodeBodyState {
   api: ImageGenApi
   modelGroups: ImageModelGroup[]
   videoGroups: ImageModelGroup[] | undefined
+  channels: ChannelConfig[] | undefined
+  videoCatalog: PublishedVideoCapability[] | undefined
   defaultChannelId: string | undefined
   /**
    * The video model the composer resolved as "the one a run would use".
@@ -556,6 +559,8 @@ return <>
         node={node}
         nodes={S.canvasDocument?.nodes ?? []}
         videoGroups={S.videoGroups ?? []}
+        channels={S.channels ?? []}
+        videoCatalog={S.videoCatalog ?? []}
         defaultChannelId={S.defaultChannelId}
         defaultVideoChannelId={S.effectiveVideoChannelId}
         defaultVideoModel={S.effectiveVideoModel}

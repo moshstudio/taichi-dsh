@@ -4724,6 +4724,8 @@ export function ImageGenPanel(props: {
               gallery={gallery}
               tasks={tasks}
               videoGroups={videoOptions.groups}
+              channels={config?.channels ?? []}
+              videoCatalog={config?.videoCatalog ?? []}
               videoTasks={videoTasks}
               videoHistory={videoHistory}
               importRequest={canvasImportRequest}

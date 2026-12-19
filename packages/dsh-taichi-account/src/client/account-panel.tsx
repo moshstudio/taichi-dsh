@@ -40,7 +40,7 @@ type Screen = 'loading' | 'gateway' | 'home' | 'auth'
 type Section = 'models' | 'usage' | 'recharge'
 type CatalogKind = 'chat' | 'image' | 'video'
 type ModelSort = 'vendor' | 'price'
-type RangeKind = 'today' | 'yesterday' | '7' | '30' | 'all'
+type RangeKind = 'today' | 'yesterday' | '7' | '30' | '90'
 
 function fieldsFor(nextMode: AuthMode): FieldName[] {
   const names: FieldName[] = []

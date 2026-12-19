@@ -23,7 +23,7 @@ import { generateListingCopy } from './listing-copy.ts'
 import { analyzeLayers, MAX_LAYER_IMAGE_BYTES } from './layer-analyzer.ts'
 import { normalizeImageModels } from './image-models.ts'
 import { ImageGenerationRuntime, type ChannelsView } from './generation-runtime.ts'
-import { ensureImageModels, ensureVideoModels, overlayTaichiSettings, TAICHI_CHANNEL_ID, withoutChannelSettings } from './taichi-gateway.ts'
+import { describeGatewayVideoModel, ensureImageModels, ensureVideoModels, overlayTaichiSettings, TAICHI_CHANNEL_ID, withoutChannelSettings } from './taichi-gateway.ts'
 import { appendHistory, clearHistory, listHistory, readHistoryImage, removeHistory } from './history-store.ts'
 import { clearVideoHistory, drainVideoPosters, listVideoHistory, readVideoFile, removeVideoHistory } from './video-store.ts'
 import { appendGallery, appendGalleryVideo, clearGallery, listGallery, listGalleryTrash, purgeGallery, purgeGalleryEntry, readGalleryImage, readGalleryVideo, removeGallery, restoreGallery, splitGalleryEntries, updateGalleryTags } from './gallery-store.ts'
@@ -37,7 +37,7 @@ import { addTemplateFavorite, listTemplateFavorites, removeTemplateFavorite } fr
 import { testStorage, type StorageSyncConfig } from './storage-sync.ts'
 import { type UpdateHostContext } from './updater.ts'
 import { IMAGE_PRESETS } from './presets.ts'
-import { describeVideoModel, durationsOf, parseVideoResolution, snapToFamilySeconds } from './video-model-catalog.ts'
+import { defaultSecondsOf, parseVideoResolution, resolveVideoModelId, snapToFamilySeconds } from './video-model-catalog.ts'
 import { clearDiagnostics, listDiagnostics } from './diagnostics-store.ts'
 import { allSignals, clearSignals, listSignals, promptBucketOf, recordSignal } from './signal-store.ts'
 import { buildReport, DEFAULT_WINDOW_DAYS } from './signal-report.ts'
@@ -650,22 +650,33 @@ function parseVideoRequest(
   if (prompt === '') return undefined
   const mode = body.mode === 'image' || body.mode === 'keyframe' || body.mode === 'reference' ? body.mode : 'text'
   const model = typeof body.model === 'string' ? body.model.trim() : ''
+  const channelId = typeof body.channelId === 'string' && body.channelId !== '' ? body.channelId : undefined
+  const namedChannel = channelId === undefined ? undefined : view.channels.find(candidate => candidate.id === channelId)
+  const mapped = namedChannel === undefined
+    ? undefined
+    : (namedChannel.videoModels ?? []).find(row => row.alias === model)
+  const upstream = mapped?.id?.trim() || resolveVideoModelId(model, view.channels)
+  const entry = describeGatewayVideoModel(upstream === '' ? model : upstream)
   const hasSeconds = body.seconds !== undefined && body.seconds !== null && body.seconds !== ''
   const rawSeconds = typeof body.seconds === 'number' ? body.seconds : Number(body.seconds)
   let seconds: number
   if (model !== '') {
-    const entry = describeVideoModel(model)
     if (hasSeconds && Number.isFinite(rawSeconds)) {
       seconds = snapToFamilySeconds(rawSeconds, entry)
     } else {
-      seconds = durationsOf(entry)[0] ?? 5
+      seconds = defaultSecondsOf(entry)
     }
   } else {
     seconds = hasSeconds && Number.isFinite(rawSeconds) ? rawSeconds : 5
   }
   const resolution = parseVideoResolution(body.resolution)
+  const askedAspect = typeof body.aspectRatio === 'string' && body.aspectRatio.trim() !== '' ? body.aspectRatio.trim() : '16:9'
+  const aspectRatio = entry.aspectRatios.length > 0 && !entry.aspectRatios.includes(askedAspect)
+    ? (entry.aspectRatios[0] ?? askedAspect)
+    : askedAspect
+  const imageLimit = entry.maxReferenceImages ?? 4
   const images = Array.isArray(body.images)
-    ? body.images.filter((item): item is string => typeof item === 'string' && item !== '').slice(0, 4)
+    ? body.images.filter((item): item is string => typeof item === 'string' && item !== '').slice(0, imageLimit)
     : []
   // Name the channel that owns the alias, so usage/status views can group it
   // even when the user later deletes the channel.
@@ -682,7 +693,7 @@ function parseVideoRequest(
     mode,
     model,
     prompt,
-    aspectRatio: typeof body.aspectRatio === 'string' && body.aspectRatio.trim() !== '' ? body.aspectRatio.trim() : '16:9',
+    aspectRatio,
     resolution,
     seconds,
     ...canvas === undefined ? {} : { canvas },

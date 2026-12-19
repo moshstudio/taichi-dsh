@@ -44,9 +44,9 @@ import {
   Wand2,
   Wallpaper,
 } from 'lucide-react'
-import type { CanvasAnnotation, CanvasAssetRef, CanvasConnection, CanvasPromptSetItem, CanvasConnectionRole, CanvasDocument, CanvasProposal, CanvasFileKind, CanvasLayerInfo, CanvasLayerPlanItem, CanvasNode, CanvasRect, CanvasStoryboard, CanvasStoryboardSource, CanvasVideoRef, CanvasSkillConfigApplyResult, CanvasSkillConfigField, CanvasSkillConfigSaveResult, CanvasSkillConfigStep, CanvasSkillConfigView, CanvasSkillDescriptor, CanvasSkillLibrary, CanvasSkillOutput, CanvasSkillRunRequest, CanvasSkillTask, CanvasSketchStroke, CanvasPoseStage, CanvasPoseRig, GeneratedImage, GenerateRequest, GenerationTask, HistoryEntry, VideoGenerateRequest, VideoHistoryEntry, VideoTaskSummary, VideoMode, VideoResolution } from '../protocol.ts'
+import type { CanvasAnnotation, CanvasAssetRef, CanvasConnection, CanvasPromptSetItem, CanvasConnectionRole, CanvasDocument, CanvasProposal, CanvasFileKind, CanvasLayerInfo, CanvasLayerPlanItem, CanvasNode, CanvasRect, CanvasStoryboard, CanvasStoryboardSource, CanvasVideoRef, CanvasSkillConfigApplyResult, CanvasSkillConfigField, CanvasSkillConfigSaveResult, CanvasSkillConfigStep, CanvasSkillConfigView, CanvasSkillDescriptor, CanvasSkillLibrary, CanvasSkillOutput, CanvasSkillRunRequest, CanvasSkillTask, CanvasSketchStroke, CanvasPoseStage, CanvasPoseRig, ChannelConfig, GeneratedImage, GenerateRequest, GenerationTask, HistoryEntry, VideoGenerateRequest, VideoHistoryEntry, VideoTaskSummary, VideoMode, VideoResolution } from '../protocol.ts'
 import type { CanvasBundleUnresolved } from '../canvas-bundle.ts'
-import { describeVideoModel, durationsOf, VIDEO_RESOLUTIONS } from '../video-model-catalog.ts'
+import { defaultSecondsOf, describePublishedVideoModel, durationsOf, resolveVideoModelId, VIDEO_RESOLUTIONS, type PublishedVideoCapability } from '../video-model-catalog.ts'
 // The stitch order is a SHARED rule: the host builds its ffmpeg concat list with
 // the same function, so the numbers on the badges are the order of the file.
 import { TimelinePanel, type TimelineClipView } from './TimelinePanel.tsx'
@@ -336,6 +336,10 @@ interface CanvasWorkspaceProps {
   tasks: GenerationTask[]
   /** Video model choices per channel (empty when no channel has video models). */
   videoGroups?: ImageModelGroup[]
+  /** Channel alias → upstream mapping, used to read gateway video capabilities. */
+  channels?: ChannelConfig[]
+  /** Gateway-published video capabilities (durations, sizes, reference caps). */
+  videoCatalog?: PublishedVideoCapability[]
   /** Video queue summaries, so video nodes can resolve their pending renders. */
   videoTasks?: VideoTaskSummary[]
   /**
@@ -800,7 +804,7 @@ const DROP_IMAGE_MAX_COUNT = 20
 
 export function CanvasWorkspace(props: CanvasWorkspaceProps): React.JSX.Element {
   const colorScheme = useHostScheme()
-  const { api, workspaceRoot, pickDirectory, modelGroups, defaultChannelId, connected, connectedChannelIds, promptReady = connected, history, gallery, tasks, videoGroups, videoTasks, videoHistory, importRequest, onImportRequestHandled, openCanvasId, onOpenCanvasHandled, onClipStored, onOpenSettings, active } = props
+  const { api, workspaceRoot, pickDirectory, modelGroups, defaultChannelId, connected, connectedChannelIds, promptReady = connected, history, gallery, tasks, videoGroups, channels, videoCatalog, videoTasks, videoHistory, importRequest, onImportRequestHandled, openCanvasId, onOpenCanvasHandled, onClipStored, onOpenSettings, active } = props
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [document, setDocument] = useState<CanvasDocument | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
@@ -1243,7 +1247,19 @@ export function CanvasWorkspace(props: CanvasWorkspaceProps): React.JSX.Element 
   // The composer offers the same per-family choices the studio panel does:
   // snapgen speaks 6/10/15 and only some aspect words, so a shared constant
   // would show values the selected model rejects.
-  const composerVideoCatalog = useMemo(() => describeVideoModel(composerVideoModel), [composerVideoModel])
+  const composerVideoUpstream = useMemo(() => {
+    const ordered = composerVideoChannelId === ''
+      ? (channels ?? [])
+      : [
+          ...(channels ?? []).filter(channel => channel.id === composerVideoChannelId),
+          ...(channels ?? []).filter(channel => channel.id !== composerVideoChannelId),
+        ]
+    return resolveVideoModelId(composerVideoModel, ordered)
+  }, [channels, composerVideoChannelId, composerVideoModel])
+  const composerVideoCatalog = useMemo(
+    () => describePublishedVideoModel(composerVideoUpstream, videoCatalog),
+    [composerVideoUpstream, videoCatalog],
+  )
   const composerAspectOptions = useMemo(() => (
     composerVideoCatalog.aspectRatios.length > 0 ? composerVideoCatalog.aspectRatios : ['16:9', '9:16', '1:1']
   ), [composerVideoCatalog])
@@ -1255,8 +1271,8 @@ export function CanvasWorkspace(props: CanvasWorkspaceProps): React.JSX.Element 
     if (!composerAspectOptions.includes(composerAspect)) setComposerAspect(composerAspectOptions[0] ?? '16:9')
   }, [composerAspectOptions, composerAspect])
   useEffect(() => {
-    if (!composerDurationOptions.includes(composerSeconds)) setComposerSeconds(composerDurationOptions[0] ?? 5)
-  }, [composerDurationOptions, composerSeconds])
+    if (!composerDurationOptions.includes(composerSeconds)) setComposerSeconds(defaultSecondsOf(composerVideoCatalog))
+  }, [composerDurationOptions, composerSeconds, composerVideoCatalog])
   useEffect(() => {
     if (!composerResolutionOptions.includes(composerResolution)) setComposerResolution(composerResolutionOptions[0] ?? '720P')
   }, [composerResolutionOptions, composerResolution])
@@ -3886,7 +3902,8 @@ export function CanvasWorkspace(props: CanvasWorkspaceProps): React.JSX.Element 
       const castNodes = castRefsFor(current, referenceImages.map(node => node.id))
       // 一次最多四张参考图（引擎侧与图像链路一致）：连线的排前面，剩下的名额
       // 给身份参考。
-      const referencePool = [...referenceImages, ...castNodes].slice(0, 4)
+      const referenceLimit = composerVideoCatalog.maxReferenceImages ?? 4
+      const referencePool = [...referenceImages, ...castNodes].slice(0, referenceLimit)
       const derived: VideoMode = referencePool.length === 0
         ? 'text'
         : referenceImages.length === 0
@@ -6975,7 +6992,7 @@ export function CanvasWorkspace(props: CanvasWorkspaceProps): React.JSX.Element 
     selectedIds, relatedIds, connecting, liveOverlap, skillRuns, composeIds,
     annotateNodeId, busyNodes, annotationDraft, annotationDragRef,
     colorPickerNodeId, brokenVideoIds, polishBusy,
-    api, modelGroups, videoGroups, defaultChannelId,
+    api, modelGroups, videoGroups, channels, videoCatalog, defaultChannelId,
     effectiveVideoModel: composerVideoModel,
     effectiveVideoChannelId: composerVideoChannelId,
     fileUploadRef, imageFileRef, connectRef,
@@ -6992,7 +7009,7 @@ export function CanvasWorkspace(props: CanvasWorkspaceProps): React.JSX.Element 
     // `composerVideoModel` 是分镜板收窄时长/分辨率所依据的「这一镜会用哪个模型」。
     // 漏掉它，切换模型后分镜板仍按旧模型给出选项——用户选了一个新模型，面板却
     // 还在列它不接受的值。
-    api, modelGroups, videoGroups, defaultChannelId, composerVideoModel, composerVideoChannelId, channelIsConnected, composerPrompt, composerPromptSet, runMarks])
+    api, modelGroups, videoGroups, channels, videoCatalog, defaultChannelId, composerVideoModel, composerVideoChannelId, channelIsConnected, composerPrompt, composerPromptSet, runMarks])
 
   const nodeBodyActions: NodeBodyActions = useMemo(() => ({
     patchNode, deleteNode, duplicateNode, downloadNode, downloadFileNode, downloadVideoNode,

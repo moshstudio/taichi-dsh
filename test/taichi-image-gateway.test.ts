@@ -23,6 +23,7 @@ import {
   listImageModels,
   listVideoModels,
   generateTaichiVideo,
+  describeGatewayVideoModel,
   overlayTaichiSettings,
   resetImageModelCache,
   resolveTaichiChatConfig,
@@ -243,9 +244,9 @@ describe('taichi image gateway', () => {
         res.end(JSON.stringify({
           object: 'list',
           data: [
-            { id: 'grok', name: 'Grok', credits: 4800, default_duration: 10, duration_options: [10, 15] },
+            { id: 'grok', name: 'Grok', credits: 4800, default_duration: 10, duration_options: [6, 10], max_reference_images: 1, sizes: [{ ratio: '16:9', name: '横屏', width: 80, height: 45 }, { ratio: '9:16', name: '竖屏', width: 45, height: 80 }, { ratio: '1:1', name: '方形', width: 60, height: 60 }] },
             { id: 'veo', name: 'Veo3', credits: 2600, default: true, fixed_duration: 8 },
-            { id: 'muse-video', name: 'Muse', credits: 6000, default_duration: 5, duration_options: [5, 10] },
+            { id: 'muse-video', name: 'Muse', credits: 6000, default_duration: 5, duration_options: [5, 10], max_reference_images: 2, sizes: [{ ratio: '16:9', name: '横屏', width: 80, height: 45 }, { ratio: '9:16', name: '竖屏', width: 45, height: 80 }] },
           ],
         }))
         return
@@ -691,8 +692,11 @@ describe('taichi image gateway', () => {
       { alias: 'Grok', id: 'grok' },
       { alias: 'Muse', id: 'muse-video' },
     ])
-    const settings = overlayTaichiSettings({}) as { defaultVideoModel?: string }
+    const settings = overlayTaichiSettings({}) as { defaultVideoModel?: string; videoCatalog?: Array<{ id: string; duration_options?: number[] }> }
     expect(settings.defaultVideoModel).toBe('Veo3')
+    expect(settings.videoCatalog?.map(item => item.id)).toEqual(['grok', 'veo', 'muse-video'])
+    expect(describeGatewayVideoModel('grok').durations).toEqual([6, 10])
+    expect(describeGatewayVideoModel('muse-video').aspectRatios).toEqual(['16:9', '9:16'])
     const clip = await generateTaichiVideo({
       modelId: 'veo',
       prompt: '一段海浪',

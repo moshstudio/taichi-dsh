@@ -233,7 +233,7 @@ export function homeScreen(props: HomeScreenProps): ReactNode {
                 { value: 'yesterday', label: t('rangeYesterday') },
                 { value: '7', label: t('range7') },
                 { value: '30', label: t('range30') },
-                { value: 'all', label: t('rangeAll') }
+                { value: '90', label: t('range90') }
               ]}
               onChange={onRange}
             />

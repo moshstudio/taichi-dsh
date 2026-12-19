@@ -170,6 +170,32 @@ describe('builtin account gateway', () => {
       usageCount: 1,
       consumption: [{ id: 'request-used', amount: 30, createdAt: '2026-11-18T15:40:00.000Z', model: 'demo-chat' }],
       recharge: [{ id: 'signup-1', amount: 600, createdAt: '2026-11-18T15:00:00.000Z', kind: 'signup' }],
+      daily: [{ date: '2026-11-18', consumed: 30, recharged: 700, count: 1 }],
+      hourly: [{ hour: '2026-11-18T23', consumed: 30, recharged: 700, count: 1 }]
+    })).toEqual({
+      consumed: 30,
+      recharged: 700,
+      usageCount: 1,
+      consumption: [{ id: 'request-used', amount: 30, createdAt: '2026-11-18T15:40:00.000Z', model: 'demo-chat' }],
+      recharge: [{ id: 'signup-1', amount: 600, createdAt: '2026-11-18T15:00:00.000Z', kind: 'signup' }],
+      daily: [{ date: '2026-11-18', consumed: 30, recharged: 700, count: 1 }],
+      hourly: [{ hour: '2026-11-18T23', consumed: 30, recharged: 700, count: 1 }]
+    })
+    expect(readCreditSummary({
+      consumed: 30,
+      recharged: 700,
+      usageCount: 1,
+      consumption: [{ id: 'request-used', amount: 30, createdAt: '2026-11-18T15:40:00.000Z', model: 'demo-chat' }],
+      recharge: [{ id: 'signup-1', amount: 600, createdAt: '2026-11-18T15:00:00.000Z', kind: 'signup' }],
+      daily: [{ date: '2026-11-18', consumed: 30, recharged: 700, count: 1 }],
+      hourly: [{ hour: '2026-11-18T23:00', consumed: 30, recharged: 700, count: 1 }]
+    })).toBeUndefined()
+    expect(readCreditSummary({
+      consumed: 30,
+      recharged: 700,
+      usageCount: 1,
+      consumption: [{ id: 'request-used', amount: 30, createdAt: '2026-11-18T15:40:00.000Z', model: 'demo-chat' }],
+      recharge: [{ id: 'signup-1', amount: 600, createdAt: '2026-11-18T15:00:00.000Z', kind: 'signup' }],
       daily: [{ date: '2026-11-18', consumed: 30, recharged: 700, count: 1 }]
     })).toEqual({
       consumed: 30,

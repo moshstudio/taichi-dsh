@@ -42,6 +42,28 @@ export interface VideoCatalogEntry {
   supportsSeed: boolean
   /** Whether the family requires at least one reference image in image mode. */
   requiresReference: boolean
+  /** Gateway-published cap on reference images, when the catalog names one. */
+  maxReferenceImages?: number
+  /** Gateway-published default duration, when it is one of the offered values. */
+  defaultDuration?: number
+}
+
+/**
+ * One video model as `GET /v1/videos/models` publishes it.
+ *
+ * Kept here (not in the host gateway module) so the browser bundle can overlay
+ * durations, ratios and reference caps without importing Node-only code.
+ */
+export interface PublishedVideoCapability {
+  id: string
+  name?: string
+  max_reference_images?: number
+  sizes?: ReadonlyArray<{ ratio: string; name?: string }>
+  fixed_duration?: number
+  default_duration?: number
+  duration_min?: number
+  duration_max?: number
+  duration_options?: readonly number[]
 }
 
 /** Families whose request shape we know, keyed by family id. */
@@ -457,6 +479,96 @@ export function durationsOf(entry: VideoCatalogEntry): number[] {
 /** Durations the given model id offers (alias resolved by the caller). */
 export function videoDurationsFor(model: string): number[] {
   return durationsOf(describeVideoModel(model))
+}
+
+/** Find a published gateway row by upstream id, then by display name. */
+export function findPublishedVideoModel(
+  model: string,
+  catalog: readonly PublishedVideoCapability[] | undefined,
+): PublishedVideoCapability | undefined {
+  const wanted = model.trim().toLowerCase()
+  if (wanted === '' || catalog === undefined || catalog.length === 0) return undefined
+  return catalog.find(row => row.id.trim().toLowerCase() === wanted)
+    ?? catalog.find(row => (row.name ?? '').trim().toLowerCase() === wanted)
+}
+
+/** Durations a published gateway row actually offers, if it names any. */
+export function publishedVideoDurations(published: PublishedVideoCapability): number[] | undefined {
+  if (published.duration_options !== undefined && published.duration_options.length > 0) {
+    return published.duration_options.filter(value => Number.isFinite(value) && value > 0).map(value => Math.round(value))
+  }
+  if (published.fixed_duration !== undefined && Number.isFinite(published.fixed_duration) && published.fixed_duration > 0) {
+    return [Math.round(published.fixed_duration)]
+  }
+  if (
+    published.duration_min !== undefined
+    && published.duration_max !== undefined
+    && Number.isFinite(published.duration_min)
+    && Number.isFinite(published.duration_max)
+  ) {
+    const min = Math.round(published.duration_min)
+    const max = Math.round(published.duration_max)
+    if (min > 0 && max >= min && max - min <= 60) {
+      const values: number[] = []
+      for (let seconds = min; seconds <= max; seconds += 1) values.push(seconds)
+      return values
+    }
+  }
+  return undefined
+}
+
+/**
+ * Overlay gateway-published capabilities onto the local family description.
+ *
+ * The family still decides how a non-Taichi channel shapes the wire body.
+ * Durations, aspect ratios and the reference-image cap come from the catalog
+ * whenever the gateway listed the model, so a catalog edit does not need a
+ * matching frontend table. A listed id is treated as generatable even when
+ * the local family table does not recognise it: the Taichi channel posts to
+ * `/v1/videos` and the gateway owns the upstream contract.
+ */
+export function describePublishedVideoModel(
+  model: string,
+  catalog?: readonly PublishedVideoCapability[],
+): VideoCatalogEntry {
+  const published = findPublishedVideoModel(model, catalog)
+  const base = describeVideoModel(published?.id ?? model)
+  if (published === undefined) return base
+  const durations = publishedVideoDurations(published)
+  const ratios = (published.sizes ?? [])
+    .map(size => size.ratio.trim())
+    .filter(ratio => ratio !== '')
+  const labels: Record<string, string> = {}
+  for (const size of published.sizes ?? []) {
+    const ratio = size.ratio.trim()
+    const name = (size.name ?? '').trim()
+    if (ratio !== '' && name !== '') labels[ratio] = name
+  }
+  const defaultDuration = published.default_duration !== undefined && Number.isFinite(published.default_duration)
+    ? Math.round(published.default_duration)
+    : undefined
+  const maxReferenceImages = published.max_reference_images !== undefined && Number.isFinite(published.max_reference_images)
+    ? Math.max(0, Math.round(published.max_reference_images))
+    : undefined
+  const name = (published.name ?? '').trim()
+  return {
+    ...base,
+    known: true,
+    family: base.family === 'unknown' ? 'openai-video' : base.family,
+    ...name === '' ? {} : { label: name, labelZh: name },
+    ...durations === undefined || durations.length === 0 ? {} : { durations },
+    ...ratios.length === 0 ? {} : { aspectRatios: ratios },
+    ...Object.keys(labels).length === 0 ? {} : { aspectLabels: labels },
+    ...maxReferenceImages === undefined ? {} : { maxReferenceImages },
+    ...defaultDuration === undefined ? {} : { defaultDuration },
+  }
+}
+
+/** Default clip length for one catalog entry. */
+export function defaultSecondsOf(entry: VideoCatalogEntry): number {
+  const offered = durationsOf(entry)
+  if (entry.defaultDuration !== undefined && offered.includes(entry.defaultDuration)) return entry.defaultDuration
+  return offered[0] ?? 5
 }
 
 /** Clamp a requested duration into what the family accepts. */

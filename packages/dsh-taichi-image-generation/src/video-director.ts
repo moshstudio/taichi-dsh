@@ -36,10 +36,10 @@
 
 import {
   clampVideoSeconds,
-  describeVideoModel,
   resolutionRank,
   snapToFamilySeconds,
 } from './video-model-catalog.ts'
+import { describeGatewayVideoModel } from './taichi-gateway.ts'
 import type { PromptModelConfig } from './prompt-enhancer.ts'
 import type { VideoDirectorPlan, VideoMode, VideoResolution } from './protocol.ts'
 
@@ -284,7 +284,7 @@ function renderPrompt(raw: RawPlan, input: VideoPlanInput): string {
  * straight into the engine: the request the user typed is the ceiling.
  */
 function finalize(raw: RawPlan, input: VideoPlanInput, source: VideoPlanSource, degradedReason?: string): VideoPlan {
-  const entry = describeVideoModel(input.model)
+  const entry = describeGatewayVideoModel(input.model)
   const notes: string[] = []
   let degraded = degradedReason !== undefined
 
@@ -607,7 +607,7 @@ export function adoptPlan(
 ): VideoDirectorPlan {
   const preview = request.planPreview
   if (preview === undefined) throw new VideoPlanError('预览规划缺失', 'video-plan-invalid')
-  const entry = describeVideoModel(model)
+  const entry = describeGatewayVideoModel(model)
   const notes = [...(preview.notes ?? [])]
 
   let prompt = (preview.prompt ?? '').trim()

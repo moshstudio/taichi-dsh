@@ -84,6 +84,14 @@ export interface AccountCreditDay {
   count: number
 }
 
+/** One Shanghai clock hour. `hour` is `YYYY-MM-DDTHH`. Hours with no activity are omitted. */
+export interface AccountCreditHour {
+  hour: string
+  consumed: number
+  recharged: number
+  count: number
+}
+
 /** Totals, recent activity, and daily amounts. Null when the summary could not be read. */
 export interface AccountCredits {
   consumed: number
@@ -92,6 +100,8 @@ export interface AccountCredits {
   consumption: AccountCreditUse[]
   recharge: AccountCreditGrant[]
   daily: AccountCreditDay[]
+  /** Today and yesterday by Shanghai hour. Absent when the gateway did not publish hourly totals. */
+  hourly?: AccountCreditHour[]
 }
 
 export interface AccountStatus {

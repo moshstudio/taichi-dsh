@@ -117,7 +117,8 @@ export class DesktopAccountService {
         usageCount: this.credits.usageCount,
         consumption: this.credits.consumption.map(entry => ({ ...entry })),
         recharge: this.credits.recharge.map(entry => ({ ...entry })),
-        daily: this.credits.daily.map(day => ({ ...day }))
+        daily: this.credits.daily.map(day => ({ ...day })),
+        ...(this.credits.hourly ? { hourly: this.credits.hourly.map(hour => ({ ...hour })) } : {})
       } : null,
       profile: {
         models: this.modelsFailed ? 'failed' : 'ready',

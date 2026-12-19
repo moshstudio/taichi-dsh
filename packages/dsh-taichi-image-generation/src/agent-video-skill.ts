@@ -3,7 +3,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { BUNDLED_SKILL_RANK, type SkillCandidate, type SkillDefinition, type SkillProvider } from '@deepseek-ai/dsh-skill'
 import { agentVideoChannelReady, type AgentVideoToolConfig } from './agent-video-tools.ts'
-import { describeVideoModel, durationsOf, type VideoCatalogEntry } from './video-model-catalog.ts'
+import { describePublishedVideoModel, durationsOf, type VideoCatalogEntry } from './video-model-catalog.ts'
+import { cachedVideoModelsSnapshot, ensureVideoModels } from './taichi-gateway.ts'
 
 export const TAICHI_VIDEO_SKILL_NAME = 'taichi-video'
 export const TAICHI_VIDEO_SKILL_DESCRIPTION = '用户要生成视频时，先加载本 skill，再调用太极视频工具。'
@@ -55,12 +56,13 @@ function formatVideoModelParams(entry: VideoCatalogEntry): string[] {
   ]
 }
 
-/** Per-model allow-lists from `describeVideoModel`, keyed by the agent-facing alias. */
+/** Per-model allow-lists from the gateway catalog, keyed by the agent-facing alias. */
 function modelParameterSection(entries: readonly { alias: string; id: string }[]): string[] {
   if (entries.length === 0) return ['## 各模型参数', '当前没有可用视频模型。']
+  const published = cachedVideoModelsSnapshot()
   const lines: string[] = ['## 各模型参数']
   for (const entry of entries) {
-    const catalog = describeVideoModel(entry.id)
+    const catalog = describePublishedVideoModel(entry.id, published)
     lines.push(`### ${entry.alias}`)
     if (catalog.family === 'unknown') {
       lines.push('该模型协议家族未知，无法生成；请换用已配置的已知视频模型。')
@@ -121,6 +123,7 @@ function providerOf(resolve: () => AgentVideoToolConfig): SkillProvider {
       if (item.name !== TAICHI_VIDEO_SKILL_NAME) return undefined
       const config = resolve()
       if (!agentVideoSkillListed(config)) return undefined
+      await ensureVideoModels()
       return {
         name: TAICHI_VIDEO_SKILL_NAME,
         description: TAICHI_VIDEO_SKILL_DESCRIPTION,

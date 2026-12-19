@@ -16,7 +16,8 @@ import type { ImageGenKey } from '../locales.ts'
 import { MAX_SHOTS, nextShotIndex, shotNodeOf, shotSecondsOptions, shotSpeechFit, shotState, shotsWithoutCast, storyboardClipIds, storyboardOf, storyboardProgress, withAppendedShot, withMovedShot, withRemovedShot, withShot } from '../storyboard.ts'
 import { findingsByShot, shotsWithFindings, storyboardFindings, worstLevel } from '../storyboard-lint.ts'
 import { castMembers } from '../cast.ts'
-import { describeVideoModel, VIDEO_RESOLUTIONS } from '../../video-model-catalog.ts'
+import { describePublishedVideoModel, resolveVideoModelId, VIDEO_RESOLUTIONS, type PublishedVideoCapability } from '../../video-model-catalog.ts'
+import type { ChannelConfig } from '../../protocol.ts'
 import { ModelPicker, resolveModelChoice } from '../ModelPicker.tsx'
 import { Select } from '../Select.tsx'
 import type { ImageModelGroup } from '../settings-scope.ts'
@@ -68,6 +69,10 @@ export function StoryboardBody(props: {
    * existed but was unreachable.
    */
   defaultVideoModel?: string
+  /** Channel alias → upstream mapping for capability lookup. */
+  channels?: ChannelConfig[]
+  /** Gateway-published video capabilities. */
+  videoCatalog?: PublishedVideoCapability[]
   busy: boolean
   onChange: (next: CanvasStoryboard) => void
   onRun: () => void
@@ -107,7 +112,10 @@ export function StoryboardBody(props: {
   // we cannot classify, not the absence of a model.
   const named = (board.model ?? '').trim()
   const effectiveModel = named !== '' ? named : (props.defaultVideoModel ?? '').trim()
-  const catalog = effectiveModel === '' ? undefined : describeVideoModel(effectiveModel)
+  const catalogModel = effectiveModel === ''
+    ? ''
+    : resolveVideoModelId(effectiveModel, props.channels)
+  const catalog = catalogModel === '' ? undefined : describePublishedVideoModel(catalogModel, props.videoCatalog)
   const resolutionOptions = catalog !== undefined && catalog.resolutions.length > 0 ? catalog.resolutions : VIDEO_RESOLUTIONS
   const resolutionChoices = resolutionOptions.includes(board.resolution as VideoResolution)
     ? resolutionOptions

@@ -12,9 +12,8 @@
 import { randomUUID } from 'node:crypto'
 import { generateImage, ImageGenError, runImageCalls, type UpstreamConfig } from './engine.ts'
 import { generateVideo, VideoGenError } from './video-engine.ts'
-import { ensureImageModels, ensureVideoModels, generateTaichiImage, generateTaichiVideo, TAICHI_CHANNEL_ID, TaichiGatewayError, type TaichiReferenceImage } from './taichi-gateway.ts'
+import { describeGatewayVideoModel, ensureImageModels, ensureVideoModels, generateTaichiImage, generateTaichiVideo, TAICHI_CHANNEL_ID, TaichiGatewayError, type TaichiReferenceImage } from './taichi-gateway.ts'
 import { applyPlan, adoptPlan, planVideo, requirePrompt, VideoPlanError, type ChatCompleter } from './video-director.ts'
-import { describeVideoModel } from './video-model-catalog.ts'
 import { appendVideoHistory } from './video-store.ts'
 import { detectImageMime } from './image-format.ts'
 import { vendorOf, type SubscriptionManager, type SubscriptionReferenceImage } from './subscription/manager.ts'
@@ -210,7 +209,7 @@ export class ImageGenerationRuntime {
     // image path does, so the engine always sends the real gateway model id.
     const mapping = (channel.videoModels ?? []).find(row => row.alias === request.model)
     const upstream = mapping?.id ?? request.model
-    const family = describeVideoModel(upstream).family
+    const family = describeGatewayVideoModel(upstream).family
     if (family === 'unknown') {
       throw new VideoGenError('当前无法生成视频。', 'video-unknown-model')
     }

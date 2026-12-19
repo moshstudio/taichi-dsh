@@ -19,7 +19,7 @@ import { tt } from './helpers.ts'
 import { videoModelOptions, type ImageGenConfig, type ImageGenScope } from './settings-scope.ts'
 import type { VideoDirectorPlan, VideoGenerateRequest, VideoHistoryEntry, VideoMode, VideoTask, VideoTaskSummary } from '../protocol.ts'
 import { VIDEO_ASPECT_RATIOS, VIDEO_DURATIONS, type VideoResolution } from '../protocol.ts'
-import { describeVideoModel, durationsOf, isLikelyVideoModelId, resolveVideoModelId } from '../video-model-catalog.ts'
+import { defaultSecondsOf, describePublishedVideoModel, durationsOf, isLikelyVideoModelId, resolveVideoModelId } from '../video-model-catalog.ts'
 import { Select } from './Select.tsx'
 import { resolveModelChoice } from './ModelPicker.tsx'
 import { ErrorDetail } from './ErrorDetail.tsx'
@@ -269,7 +269,7 @@ export function VideoPanel(props: VideoPanelProps) {
         ]
     return resolveVideoModelId(model, ordered)
   }, [config, choice.channelId, model])
-  const catalog = describeVideoModel(catalogModel)
+  const catalog = describePublishedVideoModel(catalogModel, config?.videoCatalog)
   const unknownModel = model !== '' && catalog.family === 'unknown'
 
   // Modes this model actually supports, so the picker cannot offer a mode the
@@ -300,8 +300,8 @@ export function VideoPanel(props: VideoPanelProps) {
   // the pills come from the catalog instead of a shared constant.
   const durations = useMemo(() => durationsOf(catalog), [catalog])
   useEffect(() => {
-    if (!durations.includes(seconds)) setSeconds(durations[0] ?? 5)
-  }, [durations, seconds])
+    if (!durations.includes(seconds)) setSeconds(defaultSecondsOf(catalog))
+  }, [catalog, durations, seconds])
 
   // Poll the host queue. The task lives host-side, so this also picks up a
   // render started before the page was reloaded.

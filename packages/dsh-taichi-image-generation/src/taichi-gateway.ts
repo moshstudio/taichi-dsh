@@ -16,6 +16,7 @@ import {
   type ResolvedImageRequest,
 } from './image-request-options.ts'
 import { isLikelyImageModelId } from './model-catalog.ts'
+import { describePublishedVideoModel, type VideoCatalogEntry } from './video-model-catalog.ts'
 
 export const TAICHI_CHANNEL_ID = 'taichi'
 export const TAICHI_CHANNEL_NAME = '太极'
@@ -100,6 +101,11 @@ export function videoReservedMessage(): string {
 
 export function cachedVideoModelsSnapshot(): TaichiVideoModel[] {
   return cachedVideoModels
+}
+
+/** Describe a video model using the last gateway catalog, then the local table. */
+export function describeGatewayVideoModel(model: string): VideoCatalogEntry {
+  return describePublishedVideoModel(model, cachedVideoModels)
 }
 
 function pickerModels(models: readonly TaichiImageModel[]): TaichiImageModel[] {
@@ -636,9 +642,11 @@ export async function generateTaichiVideo(input: TaichiVideoGenerateInput, env: 
   const prompt = input.prompt.trim()
   if (modelId === '') throw new TaichiGatewayError('MODEL', '没有可用的视频模型。')
   if (prompt === '') throw new TaichiGatewayError('missing_prompt', '缺少 prompt。')
+  const published = describeGatewayVideoModel(modelId)
+  const imageLimit = published.maxReferenceImages ?? 4
   const attached = input.mode === 'text'
     ? []
-    : (input.images ?? []).flatMap(item => typeof item === 'string' && item.trim() !== '' ? [item.trim()] : [])
+    : (input.images ?? []).flatMap(item => typeof item === 'string' && item.trim() !== '' ? [item.trim()] : []).slice(0, imageLimit)
   if (attached.some(item => !isSendableImageUrl(item))) {
     throw new TaichiGatewayError('invalid_image', '参考图需要公网链接，当前只支持文生视频。')
   }

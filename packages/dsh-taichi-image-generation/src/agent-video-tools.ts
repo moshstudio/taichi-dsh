@@ -15,7 +15,8 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-tools'
 import { VideoGenError } from './video-engine.ts'
-import { describeVideoModel, durationsOf, parseVideoResolution, snapToFamilySeconds } from './video-model-catalog.ts'
+import { defaultSecondsOf, describePublishedVideoModel, parseVideoResolution, snapToFamilySeconds } from './video-model-catalog.ts'
+import { cachedVideoModelsSnapshot, ensureVideoModels } from './taichi-gateway.ts'
 import type { ImageGenerationRuntime, RuntimeChannel } from './generation-runtime.ts'
 import type { VideoGenerateRequest, VideoMode, VideoTask } from './protocol.ts'
 
@@ -121,7 +122,7 @@ export function resolveAgentVideoModel(config: AgentVideoToolConfig, requested: 
 
 /** Reject a model whose protocol family the engine cannot shape. */
 function requireKnownFamily(upstream: string): void {
-  const entry = describeVideoModel(upstream)
+  const entry = describePublishedVideoModel(upstream, cachedVideoModelsSnapshot())
   if (entry.family === 'unknown') {
     throw new VideoGenError(`Video model "${upstream}" has an unknown protocol family, so it cannot be generated. Use a known video model such as agnes-video-2.5-flash.`, 'video-unknown-model')
   }
@@ -240,15 +241,18 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
     mode: VideoMode,
     frame?: { image?: string; firstFrame?: string; lastFrame?: string; refName?: string },
   ): VideoGenerateRequest => {
-    const entry = describeVideoModel(picked.upstream)
-    const offered = durationsOf(entry)
+    const entry = describePublishedVideoModel(picked.upstream, cachedVideoModelsSnapshot())
     const seconds = typeof args.seconds === 'number'
       ? snapToFamilySeconds(args.seconds, entry)
-      : (offered[0] ?? 5)
+      : defaultSecondsOf(entry)
     // The upstream id decides which tiers are real (MiniMax-H3 takes only
     // 768P); anything this plugin does not name falls back to the default and
     // is normalised again against the family inside the engine.
     const resolution = parseVideoResolution(args.resolution)
+    const askedAspect = typeof args.aspect_ratio === 'string' && args.aspect_ratio.trim() !== '' ? args.aspect_ratio.trim() : '16:9'
+    const aspectRatio = entry.aspectRatios.length > 0 && !entry.aspectRatios.includes(askedAspect)
+      ? (entry.aspectRatios[0] ?? askedAspect)
+      : askedAspect
     return {
       mode,
       model: picked.alias,
@@ -256,7 +260,7 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
       channelId: picked.channel.id,
       channel: picked.channel.name,
       prompt: typeof args.prompt === 'string' ? args.prompt.trim() : '',
-      aspectRatio: typeof args.aspect_ratio === 'string' && args.aspect_ratio.trim() !== '' ? args.aspect_ratio.trim() : '16:9',
+      aspectRatio,
       resolution,
       seconds,
       ...frame === undefined ? {} : frame,
@@ -284,6 +288,7 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
         render: (_args, value) => renderVideoTaskResult(value),
       },
       async execute(args, exec) {
+        await ensureVideoModels()
         const config = ensureConfigured()
         const picked = resolveAgentVideoModel(config, args.model)
         requireKnownFamily(picked.upstream)
@@ -311,6 +316,7 @@ export function registerAgentVideoTools(ctx: Context, runtime: ImageGenerationRu
         render: (_args, value) => renderVideoTaskResult(value),
       },
       async execute(args, exec) {
+        await ensureVideoModels()
         const config = ensureConfigured()
         const picked = resolveAgentVideoModel(config, args.model)
         requireKnownFamily(picked.upstream)

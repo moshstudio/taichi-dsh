@@ -1,6 +1,7 @@
 import {
   isRechargeYuan,
   type AccountCreditDay,
+  type AccountCreditHour,
   type AccountCredits,
   type AccountLongContextPrice,
   type AccountMediaModel,
@@ -200,8 +201,10 @@ export function readCreditSummary(body: unknown): AccountCredits | undefined {
   const consumption = body.consumption.slice(0, 50).flatMap(readCreditUse)
   const recharge = body.recharge.slice(0, 50).flatMap(readCreditGrant)
   const daily = readCreditDays(body.daily)
+  const hourly = readCreditHours(body.hourly)
   if (consumption.length !== Math.min(body.consumption.length, 50) || recharge.length !== Math.min(body.recharge.length, 50) || !daily) return undefined
-  return { consumed, recharged, usageCount, consumption, recharge, daily }
+  if (body.hourly !== undefined && !hourly) return undefined
+  return { consumed, recharged, usageCount, consumption, recharge, daily, ...(hourly ? { hourly } : {}) }
 }
 
 function readCreditDays(value: unknown): AccountCreditDay[] | undefined {
@@ -220,6 +223,24 @@ function readCreditDay(value: unknown): AccountCreditDay[] {
   const count = nonNegativeInt(value.count)
   if (consumed === undefined || recharged === undefined || count === undefined) return []
   return [{ date: value.date, consumed, recharged, count }]
+}
+
+function readCreditHours(value: unknown): AccountCreditHour[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) return undefined
+  const source = value.slice(-48)
+  const hours = source.flatMap(readCreditHour)
+  if (hours.length !== source.length) return undefined
+  return hours
+}
+
+function readCreditHour(value: unknown): AccountCreditHour[] {
+  if (!isRecord(value) || typeof value.hour !== 'string' || !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3])$/u.test(value.hour)) return []
+  const consumed = nonNegativeInt(value.consumed)
+  const recharged = nonNegativeInt(value.recharged)
+  const count = nonNegativeInt(value.count)
+  if (consumed === undefined || recharged === undefined || count === undefined) return []
+  return [{ hour: value.hour, consumed, recharged, count }]
 }
 
 function readCreditUse(value: unknown): AccountCredits['consumption'] {

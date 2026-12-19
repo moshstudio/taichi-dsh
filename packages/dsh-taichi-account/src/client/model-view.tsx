@@ -6,6 +6,8 @@ import {
   formatFactor,
   formatTick,
   axisTicks,
+  chartAxisLabel,
+  chartPointLabel,
   niceCeiling,
   savingsPercent,
   saveLabel,
@@ -239,7 +241,7 @@ export function consumptionChart(t: Translate, points: CreditDay[]): ReactNode {
           <rect key={bar.date} className={styles.chartBar} x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)} rx={Math.min(3, bar.width / 2)} />
         ))}
         {bars.filter(bar => bar.labeled).map(bar => (
-          <text key={`label-${bar.date}`} className={styles.chartLabel} x={(bar.x + bar.width / 2).toFixed(1)} y={height - 6} textAnchor="middle">{bar.date.slice(5)}</text>
+          <text key={`label-${bar.date}`} className={styles.chartLabel} x={(bar.x + bar.width / 2).toFixed(1)} y={height - 6} textAnchor="middle">{chartAxisLabel(bar.date)}</text>
         ))}
       </svg>
       {bars.map(bar => {
@@ -250,7 +252,7 @@ export function consumptionChart(t: Translate, points: CreditDay[]): ReactNode {
             key={bar.date}
             className={styles.chartHit}
             tabIndex={0}
-            aria-label={`${bar.date} ${formatCredits(bar.amount)}`}
+            aria-label={`${chartPointLabel(bar.date)} ${formatCredits(bar.amount)}`}
             style={{
               left: `${(bar.hitX / width) * 100}%`,
               width: `${(bar.hitWidth / width) * 100}%`,
@@ -258,7 +260,7 @@ export function consumptionChart(t: Translate, points: CreditDay[]): ReactNode {
               height: `${(hitHeight / height) * 100}%`
             }}
           >
-            <span className={styles.chartTip} data-dsh-account-chart-tip="true" role="tooltip">{bar.date}{' · '}{formatCredits(bar.amount)}</span>
+            <span className={styles.chartTip} data-dsh-account-chart-tip="true" role="tooltip">{chartPointLabel(bar.date)}{' · '}{formatCredits(bar.amount)}</span>
           </div>
         )
       })}
