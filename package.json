@@ -1,6 +1,6 @@
 {
   "name": "dsh-desktop",
-  "version": "0.12.2",
+  "version": "0.12.6",
   "description": "太极-dsh，DeepSeek Harness 的跨平台桌面端。",
   "private": true,
   "type": "module",
