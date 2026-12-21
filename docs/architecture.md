@@ -120,11 +120,11 @@ The public tunnel is optional and forwards only the paired mobile surface; it do
 
 ## Updates
 
-Installed macOS and Windows builds check for updates shortly after startup, every six hours, and after a long system resume. A newly available version is offered before any download. Users can skip one version without suppressing later releases.
+Installed macOS and Windows builds check for updates shortly after startup, every six hours, and after a long system resume. The check reads the published `latest.yml` / `latest-mac.yml` on `/updates/latest/`; a newer version is offered before any download. Users can skip one version without suppressing later releases.
 
 Windows installs through `electron-updater` only after the user accepts the download, and installation begins only when the user chooses to restart. The current packages are not code-signed and are not distributed through the Microsoft Store. Windows Authenticode verification is therefore off (`build.win.verifyUpdateCodeSignature: false`, so the packaged feed omits `publisherName`). The running updater also installs a verifier that accepts the file, so an older `app-update.yml` that still names a publisher cannot reject an unsigned package. Update integrity is HTTPS plus the generic feed sha512, which is not a substitute for a signature. Restore a real verifier and turn the flag back on when Authenticode signing returns.
 
-macOS checks the same gateway policy, then opens the versioned DMG in the browser. It does not download or replace the app inside `electron-updater`. The card tells the user the package is unsigned and that the system may warn before it opens.
+macOS reads the same published latest channel, then opens the DMG from `/updates/latest/` in the browser. It does not download or replace the app inside `electron-updater`. The card tells the user the package is unsigned and that the system may warn before it opens.
 
 Update metadata and artifacts are produced by the native release workflow. macOS arm64 and x64 metadata is merged for the generic provider; the signed Windows installer has its blockmap and metadata regenerated after signing.
 

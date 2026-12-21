@@ -13,7 +13,7 @@ The `Release desktop installers` Run workflow form has five inputs:
 | `checks` | `standard` (default) or `extended` (adds Windows full tests, three-scale recovery UI, packaged desktop smoke and development archive verification) |
 
 - `development`: unsigned Dev packages, no signing or publication; uses the checked-out package version. Leave version and source empty.
-- `unsigned`: current formal distribution. Production-identity packages with no Apple or Windows signature, e.g. `version=0.14.0`. With `target=all`, CI creates or updates a GitHub Release titled as unsigned and publishes the ModelScope update feed (`MODELSCOPE_REPO_ID` + `MODELSCOPE_TOKEN` required; optional `MODELSCOPE_ENDPOINT`, currently `https://www.modelscope.ai`): `releases/latest/`, `releases/archive/<version>/`, and an appended `releases/versions.json`. It then configures a 5% gateway rollout when `CRASH_ADMIN_TOKEN` is set. It does not notarize, does not run the UKey signer, and does not wait for Feishu approval. A single-platform run packages that platform and skips publication. macOS Gatekeeper and Windows SmartScreen can warn because the publisher is unknown; update integrity remains HTTPS plus the sha512 in the generated metadata. The Chinese operator guide is [未签名更新指引](unsigned-update-guide.zh.md).
+- `unsigned`: current formal distribution. Production-identity packages with no Apple or Windows signature, e.g. `version=0.14.0`. With `target=all`, CI creates or updates a GitHub Release titled as unsigned and publishes the ModelScope update feed (`MODELSCOPE_REPO_ID` + `MODELSCOPE_TOKEN` required; optional `MODELSCOPE_ENDPOINT`, currently `https://www.modelscope.ai`): `releases/latest/`, `releases/archive/<version>/`, and an appended `releases/versions.json`. Builds that read `/updates/latest/` see the release without a gateway rule. CI still configures a 5% gateway rollout when `CRASH_ADMIN_TOKEN` is set, for older installed clients that still query `/v1/updates/check`. It does not notarize, does not run the UKey signer, and does not wait for Feishu approval. A single-platform run packages that platform and skips publication. macOS Gatekeeper and Windows SmartScreen can warn because the publisher is unknown; update integrity remains HTTPS plus the sha512 in the generated metadata. The Chinese operator guide is [未签名更新指引](unsigned-update-guide.zh.md).
 
   ```bash
   npm run release:unsigned
@@ -130,7 +130,7 @@ Signed test builds use the same `MODELS_TOKEN` secret and `RELEASE_NOTES_MODEL` 
 ## Formal release popup notes and Feishu confirmation
 
 Formal `v*` tag releases now require a Feishu confirmation **before** GitHub Release
-creation/update, ModelScope latest/archive uploads, and rollout configuration.
+creation/update, ModelScope latest/archive uploads, and optional rollout configuration for older clients.
 Detailed bilingual GitHub Release notes and the post-publication Feishu summary keep
 their existing format. A separate short bilingual summary feeds the existing desktop
 update popup (not the About dialog). Pre-release and signed-test workflows are unchanged.

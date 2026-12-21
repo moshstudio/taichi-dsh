@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
-  skipped: vi.fn(), catalog: vi.fn(), send: vi.fn(), policy: vi.fn(), netFetch: vi.fn(),
+  skipped: vi.fn(), catalog: vi.fn(), send: vi.fn(), netFetch: vi.fn(),
   handlers: new Map<string, (...args: any[]) => void>(),
   ipcHandlers: new Map<string, () => Promise<unknown>>(),
   updater: { setFeedURL: vi.fn(), checkForUpdates: vi.fn(), downloadUpdate: vi.fn(), quitAndInstall: vi.fn(), on: vi.fn(), autoDownload: false, allowDowngrade: false, allowPrerelease: false }
 }))
 vi.mock('../src/main/update/version-catalog', async importOriginal => ({ ...await importOriginal<object>(), fetchAvailableReleases: mocks.catalog }))
 vi.mock('../src/main/update/skipped-version', async importOriginal => ({ ...await importOriginal<object>(), readSkippedVersion: mocks.skipped }))
-vi.mock('../src/main/desktop-service', () => ({ checkDesktopUpdate: mocks.policy }))
 vi.mock('electron-updater', () => ({ default: { autoUpdater: mocks.updater } }))
 vi.mock('electron', () => ({
   app: { isPackaged: true, getVersion: () => '0.8.0', getPath: () => '/nonexistent-desktop-test', isReady: () => true },
@@ -23,12 +22,29 @@ vi.mock('../src/main/update/update-policy', async importOriginal => ({
   supportsInAppInstall: () => true
 }))
 let manager: typeof import('../src/main/update/update-manager')
+const LATEST_FEED = 'https://taichi-gateway.moshangwangluo.com/updates/latest/'
+
+function latestMetadata(version: string) {
+  return { ok: true, status: 200, text: async () => `version: ${version}\n`, json: async () => ({ versions: [] }) }
+}
+
+function mockLatestVersion(version: string | (() => string | Promise<string>)) {
+  mocks.netFetch.mockImplementation(async (url: string) => {
+    if (!String(url).includes('/updates/latest/')) {
+      return { ok: true, status: 200, json: async () => ({ versions: [] }), text: async () => '' }
+    }
+    const published = typeof version === 'function' ? await version() : version
+    return latestMetadata(published)
+  })
+}
+
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks(); mocks.handlers.clear(); mocks.ipcHandlers.clear()
   mocks.updater.on.mockImplementation((event, callback) => { mocks.handlers.set(event, callback) })
   mocks.skipped.mockReturnValue(undefined)
   mocks.catalog.mockResolvedValue([{ version: '0.7.0', tag: 'v0.7.0', archiveUrl: 'https://cdn.example/desktop/0.7.0/' }])
   mocks.updater.downloadUpdate.mockResolvedValue([])
+  mockLatestVersion('0.9.0')
   manager = await import('../src/main/update/update-manager')
   manager.startUpdateManager({ prepareToInstall: async () => {} })
 })
@@ -43,38 +59,36 @@ async function expectDesktopSessionRequest(request: unknown): Promise<void> {
   await expect(request('https://taichi-gateway.moshangwangluo.com/updates/versions.json', { signal })).resolves.toBe(response)
   expect(mocks.netFetch).toHaveBeenCalledWith('https://taichi-gateway.moshangwangluo.com/updates/versions.json', { signal })
 }
-it('does not contact latest or download when no rule is selected, even for a manual check', async () => {
-  mocks.policy.mockResolvedValue({ updateAvailable: false })
+it('does not download when the published latest channel is not newer, even for a manual check', async () => {
+  mockLatestVersion('0.8.0')
   await manager.checkForUpdates(true)
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
   expect(mocks.updater.setFeedURL).not.toHaveBeenCalled()
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
   expect(manager.getUpdateStatus().phase).toBe('up-to-date')
 })
-it('fails closed when the policy service fails', async () => {
-  mocks.policy.mockRejectedValue(new Error('policy offline'))
+it('fails closed when the published latest metadata cannot be read', async () => {
+  mocks.netFetch.mockRejectedValue(new Error('latest feed offline'))
   await manager.checkForUpdates()
   expect(manager.getUpdateStatus().phase).toBe('error')
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
 })
-it('pins the archive, holds the existing lock, and waits for user acceptance to download', async () => {
+it('offers a newer published version without a rollout rule and waits for user acceptance to download', async () => {
   let resolve!: (value: unknown) => void
-  mocks.policy.mockReturnValue(new Promise(r => { resolve = r }))
+  mocks.netFetch.mockReturnValue(new Promise(r => { resolve = r }))
   mocks.updater.checkForUpdates.mockImplementation(async () => { mocks.handlers.get('update-available')!({ version: '0.9.0' }); return { updateInfo: { version: '0.9.0' } } })
   const checking = manager.checkForUpdates()
   const manualChecking = manager.checkForUpdates(true)
-  expect(mocks.policy).toHaveBeenCalledTimes(1)
-  resolve({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
+  expect(mocks.netFetch).toHaveBeenCalledTimes(1)
+  resolve(latestMetadata('0.9.0'))
   await Promise.all([checking, manualChecking])
-  expect(mocks.policy.mock.calls.map(args => args[0])).toEqual([false, true])
-  expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
+  expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: LATEST_FEED })
   expect(manager.getUpdateStatus().phase).toBe('available')
   expect(manager.getUpdateStatus().source).toBe('manual')
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
   await manager.downloadAvailableUpdate(); expect(mocks.updater.downloadUpdate).toHaveBeenCalledTimes(1)
 })
 it('blocks mismatched metadata before it can enter the download UI', async () => {
-  mocks.policy.mockResolvedValue({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
   mocks.updater.checkForUpdates.mockImplementation(async () => { mocks.handlers.get('update-available')!({ version: '0.10.0' }); expect(manager.getUpdateStatus().phase).toBe('error'); return { updateInfo: { version: '0.10.0' } } })
   await manager.checkForUpdates()
   await manager.downloadAvailableUpdate()
@@ -85,7 +99,6 @@ it('preserves explicitly selected history installs and validates version input',
   await manager.installSpecificVersion('../../unsafe')
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
   await manager.installSpecificVersion('0.7.0')
-  expect(mocks.policy).not.toHaveBeenCalled()
   expect(mocks.updater.downloadUpdate).toHaveBeenCalledTimes(1)
   expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://cdn.example/desktop/0.7.0/' })
   expect(mocks.updater.allowDowngrade).toBe(false)
@@ -114,7 +127,7 @@ it('lists versions through the same default-session request as a history install
 it('keeps a manual no-update result until the user dismisses it', async () => {
   vi.useFakeTimers()
   try {
-    mocks.policy.mockResolvedValue({ updateAvailable: false })
+    mockLatestVersion('0.8.0')
     await manager.checkForUpdates(true)
     await vi.advanceTimersByTimeAsync(9_000)
     expect(manager.getUpdateStatus()).toMatchObject({ phase: 'up-to-date', source: 'manual' })
@@ -123,8 +136,7 @@ it('keeps a manual no-update result until the user dismisses it', async () => {
   }
 })
 
-it('rechecks an available update under manual policy without starting a download', async () => {
-  mocks.policy.mockResolvedValue({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
+it('rechecks an available update under a manual request without starting a download', async () => {
   mocks.updater.checkForUpdates.mockImplementation(async () => {
     mocks.handlers.get('update-available')!({ version: '0.9.0', releaseNotes: [{ note: 'Improved stability' }] })
     return { updateInfo: { version: '0.9.0' } }
@@ -135,14 +147,12 @@ it('rechecks an available update under manual policy without starting a download
   await manager.checkForUpdates(true)
   expect(mocks.send).toHaveBeenCalledWith('updates:status-changed', expect.objectContaining({ phase: 'available', source: 'manual' }))
   expect(manager.getUpdateStatus()).toMatchObject({ phase: 'available', source: 'manual', manual: true, releaseNotes: 'Improved stability' })
-  expect(mocks.policy.mock.calls.map(args => args[0])).toEqual([false, true])
   expect(mocks.updater.checkForUpdates).toHaveBeenCalledTimes(2)
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
 })
 
 
 it.each(['downloading', 'downloaded'] as const)('reopens a manual result while %s without losing progress', async (phase) => {
-  mocks.policy.mockResolvedValue({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
   mocks.updater.checkForUpdates.mockImplementation(async () => {
     mocks.handlers.get('update-available')!({ version: '0.9.0' })
     return { updateInfo: { version: '0.9.0' } }
@@ -151,15 +161,15 @@ it.each(['downloading', 'downloaded'] as const)('reopens a manual result while %
   if (phase === 'downloading') mocks.handlers.get('download-progress')!({ percent: 25 })
   else mocks.handlers.get('update-downloaded')!({ version: '0.9.0' })
   mocks.send.mockClear()
+  const fetches = mocks.netFetch.mock.calls.length
   await manager.checkForUpdates(true)
   expect(mocks.send).toHaveBeenCalledWith('updates:status-changed', expect.objectContaining({ phase, source: 'manual', availableVersion: '0.9.0' }))
   if (phase === 'downloading') expect(manager.getUpdateStatus().percent).toBe(25)
-  expect(mocks.policy).toHaveBeenCalledTimes(1)
+  expect(mocks.netFetch).toHaveBeenCalledTimes(fetches)
 })
 
 
 it('changes presentation only for another explicit request, not progress events', async () => {
-  mocks.policy.mockResolvedValue({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
   mocks.updater.checkForUpdates.mockImplementation(async () => {
     mocks.handlers.get('checking-for-update')!()
     mocks.handlers.get('update-available')!({ version: '0.9.0' })
@@ -184,7 +194,7 @@ it('uses the current Harness locale for status reads and broadcasts', async () =
   let locale: 'en' | 'zh' = 'zh'
   manager.registerUpdateHandlers({ locale: () => locale })
   expect(manager.getUpdateStatus().locale).toBe('zh')
-  mocks.policy.mockResolvedValue({ updateAvailable: false })
+  mockLatestVersion('0.8.0')
   await manager.checkForUpdates(true)
   expect(mocks.send).toHaveBeenLastCalledWith('updates:status-changed', expect.objectContaining({ locale: 'zh' }))
   locale = 'en'
@@ -194,11 +204,18 @@ it('uses the current Harness locale for status reads and broadcasts', async () =
 })
 
 
-it('rechecks manually after an in-flight automatic cohort miss and shares the lock', async () => {
-  let resolveAutomatic: ((value: { updateAvailable: false }) => void) | undefined
-  mocks.policy.mockImplementation((manual: boolean) => manual
-    ? Promise.resolve({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
-    : new Promise(resolve => { resolveAutomatic = resolve }))
+it('rechecks manually after an in-flight automatic check and shares the lock', async () => {
+  let resolveAutomatic: ((value: ReturnType<typeof latestMetadata>) => void) | undefined
+  let published = '0.8.0'
+  mocks.netFetch.mockImplementation((url: string) => {
+    if (!String(url).includes('/updates/latest/')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ versions: [] }), text: async () => '' })
+    }
+    if (published === '0.8.0' && !resolveAutomatic) {
+      return new Promise(resolve => { resolveAutomatic = resolve })
+    }
+    return Promise.resolve(latestMetadata(published))
+  })
   mocks.updater.checkForUpdates.mockImplementation(async () => {
     mocks.handlers.get('update-available')!({ version: '0.9.0' })
     return { updateInfo: { version: '0.9.0' } }
@@ -207,9 +224,9 @@ it('rechecks manually after an in-flight automatic cohort miss and shares the lo
   const manual = manager.checkForUpdates(true)
   const anotherManual = manager.checkForUpdates(true)
   if (!resolveAutomatic) throw new Error('Automatic check did not start')
-  resolveAutomatic({ updateAvailable: false })
+  published = '0.9.0'
+  resolveAutomatic(latestMetadata('0.8.0'))
   await Promise.all([automatic, manual, anotherManual])
-  expect(mocks.policy.mock.calls.map(args => args[0])).toEqual([false, true])
   expect(manager.getUpdateStatus()).toMatchObject({ phase: 'available', manual: true })
   expect(mocks.updater.checkForUpdates).toHaveBeenCalledTimes(1)
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
@@ -225,18 +242,16 @@ it('rejects forward/current versions and unpublished rollback versions before ar
 })
 
 
-it('replaces an automatic older offer with the newest enabled manual offer', async () => {
-  mocks.policy.mockImplementation(async (manual: boolean) => {
-    const version = manual ? '0.10.0' : '0.9.0'
-    return { updateAvailable: true, version, feedUrl: `https://taichi-gateway.moshangwangluo.com/updates/archive/${version}/` }
-  })
+it('replaces an automatic older offer with the newest published manual offer', async () => {
+  let published = '0.9.0'
+  mockLatestVersion(() => published)
   mocks.updater.checkForUpdates.mockImplementation(async () => {
-    const version = mocks.policy.mock.calls.at(-1)?.[0] ? '0.10.0' : '0.9.0'
-    mocks.handlers.get('update-available')!({ version })
-    return { updateInfo: { version } }
+    mocks.handlers.get('update-available')!({ version: published })
+    return { updateInfo: { version: published } }
   })
   await manager.checkForUpdates()
   expect(manager.getUpdateStatus().availableVersion).toBe('0.9.0')
+  published = '0.10.0'
   await manager.checkForUpdates(true)
   expect(manager.getUpdateStatus()).toMatchObject({ phase: 'available', availableVersion: '0.10.0', manual: true })
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
@@ -245,7 +260,6 @@ it('replaces an automatic older offer with the newest enabled manual offer', asy
 
 it('recovers a manually requested skipped version after an automatic archive check', async () => {
   mocks.skipped.mockReturnValue('0.9.0')
-  mocks.policy.mockResolvedValue({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://taichi-gateway.moshangwangluo.com/updates/archive/0.9.0/' })
   let finishArchive: (() => void) | undefined
   mocks.updater.checkForUpdates.mockImplementationOnce(() => new Promise(resolve => {
     finishArchive = () => {
@@ -264,17 +278,14 @@ it('recovers a manually requested skipped version after an automatic archive che
   await Promise.all([automatic, manual])
   expect(manager.getUpdateStatus()).toMatchObject({ phase: 'available', manual: true, source: 'manual' })
   expect(manager.getUpdateStatus().presentationId).toBeGreaterThan(0)
-  expect(mocks.policy.mock.calls.map(args => args[0])).toEqual([false, true])
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
 })
 
 
 it.each([true, false])('keeps consent bound to the clicked offer across a locked check (replacement=%s)', async (replacement) => {
+  let published = '0.9.0'
+  mockLatestVersion(() => published)
   let finishArchive: (() => void) | undefined
-  mocks.policy.mockImplementation(async (manual: boolean) => {
-    const version = manual && replacement ? '0.10.0' : '0.9.0'
-    return { updateAvailable: true, version, feedUrl: `https://taichi-gateway.moshangwangluo.com/updates/archive/${version}/` }
-  })
   mocks.updater.checkForUpdates.mockImplementationOnce(() => new Promise(resolve => {
     mocks.handlers.get('update-available')!({ version: '0.9.0' })
     finishArchive = () => resolve({ updateInfo: { version: '0.9.0' } })
@@ -285,6 +296,7 @@ it.each([true, false])('keeps consent bound to the clicked offer across a locked
   })
   const automatic = manager.checkForUpdates()
   await vi.waitFor(() => expect(manager.getUpdateStatus().phase).toBe('available'))
+  if (replacement) published = '0.10.0'
   const manual = manager.checkForUpdates(true)
   const clickedOldOffer = manager.downloadAvailableUpdate()
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()

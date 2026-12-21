@@ -2,11 +2,11 @@
 
 当前分发没有 Apple / Windows 代码签名。`unsigned` 是正式分发方式：安装包不签名，但会进入应用内更新通道。完整性靠 HTTPS，以及更新目录里 `latest.yml` / `latest-mac.yml` 的 sha512。macOS 可能提示无法验证开发者，Windows SmartScreen 可能拦截。
 
-客户端只认网关策略返回的 HTTPS 目录，不再要求这个目录必须长在网关域名下。**现在这条 CI 仍把文件传到 ModelScope，并让索引里的地址指向网关：**
+已安装客户端读取网关 `/updates/latest/` 上的 `latest.yml` / `latest-mac.yml`。历史版本和回退使用 `versions.json` 里的 `archiveUrl`。**现在这条 CI 仍把文件传到 ModelScope，并让索引里的地址指向网关：**
 
 `https://taichi-gateway.moshangwangluo.com/updates/archive/<版本>/`
 
-网关必须把 `/updates/` 代理到 ModelScope 仓库的 `releases/`。文件只放在 OSS、GitHub 或 Cloudflare、但策略仍返回上面这个地址时，客户端会向网关要包，不会自己改去外链。
+网关必须把 `/updates/` 代理到 ModelScope 仓库的 `releases/`。文件只放在 OSS、GitHub 或 Cloudflare、但 latest 通道和索引仍指向网关时，客户端会向网关要包，不会自己改去外链。
 
 ## 一次性准备
 
@@ -19,7 +19,7 @@
    - `/updates/latest/`
    - `/updates/archive/<版本>/`
    - `/updates/versions.json`
-4. 密钥 `CRASH_ADMIN_TOKEN` 与网关 `DESKTOP_RELEASE_TOKEN` 相同。没有这个密钥时，安装包仍会上传，但不会写入灰度规则，已安装客户端不会自动收到更新。**当前运营选择：先不开灰度，因此先不配置该密钥。**
+4. 已安装且包含本次更新检查的客户端读取 `/updates/latest/`，发布 `latest.yml` / `latest-mac.yml` 后即可提示更新，不必再写网关发布规则。更早的安装包仍会请求 `/v1/updates/check`；那些旧客户端要收到更新，需要先手动装上新包，或临时补一条网关规则。
 5. 飞书确认、UKey 和公证都不是这条流程的前置条件。
 
 ## 发一版
@@ -47,7 +47,7 @@ gh workflow run release.yml --ref main -f mode=unsigned -f target=all \
 2. 把同一套安装包和 `latest.yml`、`latest-mac.yml` 上传到 ModelScope `releases/latest/`。
 3. 再复制到 `releases/archive/0.14.0/`。
 4. 把该版本追加进 `releases/versions.json`。已有版本不会重复追加。
-5. 若配置了 `CRASH_ADMIN_TOKEN`，再为 `mac`、`mac-intel`、`windows` 写入 5% 灰度；当前不开灰度时会跳过这一步。手动检查更新会跳过百分比；自动检查只会命中分桶内的安装。
+5. CI 仍可在配置了 `CRASH_ADMIN_TOKEN` 时写入旧的 5% 灰度规则，供尚未升级的旧客户端使用。新客户端不读这些规则。
 
 ## 用户侧
 
@@ -56,16 +56,8 @@ gh workflow run release.yml --ref main -f mode=unsigned -f target=all \
 - 历史版本来自 `versions.json`。回退同样使用其中的 `archiveUrl`。
 - 开发包（`太极-dsh Dev`）不走这条更新。
 
-## 扩大到全部安装
-
-在有 `CRASH_ADMIN_TOKEN` 的环境执行，把 `5` 换成目标百分比：
-
-```bash
-node scripts/release/configure-rollout.mjs 0.14.0 100
-```
-
 ## 改到 OSS、GitHub 或 Cloudflare
 
-安装包和 `latest.yml` / `latest-mac.yml` 放到一个以 `/` 结尾的 HTTPS 目录。网关 `/v1/updates/check` 的 `feedUrl`，以及 `versions.json` 里该版本的 `archiveUrl`，都写成这个目录。客户端拒绝 `http:`、带账号密码、带查询参数或 hash、以及不以 `/` 结尾的地址。
+当前客户端从网关 `/updates/latest/` 读取已发布通道。若要把安装包改放到其它 HTTPS 目录，需要同时改客户端读取的 latest 地址，以及 `versions.json` 里该版本的 `archiveUrl`。客户端拒绝 `http:`、带账号密码、带查询参数或 hash、以及不以 `/` 结尾的地址。
 
 这条 `unsigned` CI 不会自动改写发布地址。地址仍由仓库 `package.json` 的 `build.publish[0].url` 生成，当前是网关的 `/updates/latest/`，归档地址由其推导为 `/updates/archive/<版本>/`。

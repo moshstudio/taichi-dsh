@@ -2,8 +2,8 @@ import type { DesktopLocale } from '../../shared/desktop-locale'
 import { encodePopupNotesMetadata } from '../../shared/update-release-notes'
 import { join } from 'node:path'
 import { ApplicationRollback, type ApplicationRollbackStatus } from './application-rollback'
-import { checkDesktopUpdate } from '../desktop-service'
 import { isPrereleaseVersion, isVersion } from '../desktop-service/service'
+import { fetchLatestPublishedUpdate, type LatestFeedRequest } from './latest-feed'
 import { app, BrowserWindow, ipcMain, net, powerMonitor, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 import type { AvailableRelease, UpdateStatus } from '../../shared/contracts'
@@ -43,6 +43,7 @@ const { autoUpdater } = electronUpdater
 
 // Default-session Chromium fetch follows that session's proxy configuration.
 const requestVersionIndex: VersionIndexRequest = (url, init) => net.fetch(url, init)
+const requestLatestFeed: LatestFeedRequest = (url, init) => net.fetch(url, init)
 
 function fetchDesktopReleases(): Promise<AvailableRelease[]> {
   return fetchAvailableReleases(app.getVersion(), requestVersionIndex)
@@ -260,40 +261,40 @@ export async function checkForUpdates(manual = false, source: UpdateStatus['sour
       let requestManual = manual
       while (true) {
         manualCheck = requestManual
-        const policy = await checkDesktopUpdate(requestManual)
-        // A manual request during the automatic policy check must get its own
-        // decision; showing the automatic cohort miss would be misleading.
+        const published = await fetchLatestPublishedUpdate(app.getVersion(), process.platform, requestLatestFeed)
+        // A manual request during the automatic feed check must get its own
+        // presentation; a skipped version can still be offered when asked.
         if (!requestManual && manualCheckRequested) {
           requestManual = true
           status.presentationId = presentationId
           transition({ type: 'check', manual: true })
           continue
         }
-        if (!policy.updateAvailable) {
+        if (!published.updateAvailable) {
           transition({ type: 'not-available' })
           return
         }
-        selectedUpdateVersion = policy.version
-        selectedFeedUrl = policy.feedUrl
+        selectedUpdateVersion = published.version
+        selectedFeedUrl = published.feedUrl
         if (!supportsInAppInstall(app.isPackaged, process.platform)) {
-          if (!shouldOfferUpdate(policy.version, currentSkippedVersion(), requestManual)) {
-            console.info('[updater] skipping', policy.version, 'at the user’s request')
+          if (!shouldOfferUpdate(published.version, currentSkippedVersion(), requestManual)) {
+            console.info('[updater] skipping', published.version, 'at the user’s request')
             transition({ type: 'reset' })
             return
           }
           // Unsigned macOS builds cannot replace themselves. Offer the DMG
           // and leave electron-updater out of the download and install.
-          transition({ type: 'available', version: policy.version, delivery: 'external' })
+          transition({ type: 'available', version: published.version, delivery: 'external' })
           return
         }
-        autoUpdater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
-        autoUpdater.allowPrerelease = isPrereleaseVersion(policy.version)
+        autoUpdater.setFeedURL({ provider: 'generic', url: published.feedUrl })
+        autoUpdater.allowPrerelease = isPrereleaseVersion(published.version)
         autoUpdater.allowDowngrade = false
         const result = await autoUpdater.checkForUpdates()
-        if (result?.updateInfo.version !== policy.version) throw new Error('Update archive does not match the selected version')
+        if (result?.updateInfo.version !== published.version) throw new Error('Update archive does not match the selected version')
         if (!requestManual && manualCheckRequested) {
           // The archive check also runs under the same lock. Re-evaluate the
-          // manual policy before releasing it, without starting a download.
+          // manual request before releasing it, without starting a download.
           requestManual = true
           status.presentationId = presentationId
           transition({ type: 'check', manual: true })

@@ -4,10 +4,11 @@ import { PRODUCTION_GATEWAY_URL } from '../development-environment'
 export type { AvailableRelease }
 
 /**
- * Desktop update policy, crash uploads, and the version index use the account
- * gateway. `/v1/updates/check` and `/v1/crash` stay on the API router. Policy
- * `feedUrl` and index `archiveUrl` may point at any trusted HTTPS generic feed
- * (gateway archive, OSS, GitHub, Cloudflare, …). Admin UI lives under `/lundan`.
+ * Desktop crash uploads and the version index use the account gateway.
+ * `/v1/crash` stays on the API router. Installed builds read the published
+ * latest channel at `/updates/latest/`. Index `archiveUrl` may point at any
+ * trusted HTTPS generic feed (gateway archive, OSS, GitHub, Cloudflare, …).
+ * Admin UI lives under `/lundan`.
  */
 let updateOrigin = PRODUCTION_GATEWAY_URL
 

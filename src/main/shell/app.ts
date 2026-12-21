@@ -576,7 +576,8 @@ async function main(): Promise<void> {
   }
   // User data is already selected. A locale relaunch returns above, so this
   // process does not create the service and then exit. Development packages
-  // stay without an update service; only the official package asks the policy.
+  // stay without the desktop service; official packages still create it for
+  // installation identity used by diagnostics.
   if (app.isPackaged && !desktopDevelopmentBuild()) initializeDesktopUpdateService()
   // Only the final GUI process starts shell discovery and the Host.
   const loginShellAbort = new AbortController()

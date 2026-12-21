@@ -4,7 +4,7 @@ const EXTERNAL_FEED = 'https://cdn.example/desktop/releases'
 const mocks = vi.hoisted(() => ({
   skipped: vi.fn(),
   catalog: vi.fn(),
-  policy: vi.fn(),
+  netFetch: vi.fn(),
   openExternal: vi.fn(),
   updater: {
     setFeedURL: vi.fn(),
@@ -27,14 +27,13 @@ vi.mock('../src/main/update/skipped-version', async importOriginal => ({
   ...await importOriginal<object>(),
   readSkippedVersion: mocks.skipped
 }))
-vi.mock('../src/main/desktop-service', () => ({ checkDesktopUpdate: mocks.policy }))
 vi.mock('electron-updater', () => ({ default: { autoUpdater: mocks.updater } }))
 vi.mock('electron', () => ({
   app: { isPackaged: true, getVersion: () => '0.8.0', getPath: () => '/nonexistent-desktop-test', isReady: () => true },
   BrowserWindow: { getAllWindows: () => [] },
   powerMonitor: { on: vi.fn(), removeListener: vi.fn() },
   ipcMain: { handle: vi.fn() },
-  net: { fetch: vi.fn() },
+  net: { fetch: mocks.netFetch },
   shell: { openExternal: mocks.openExternal }
 }))
 
@@ -49,6 +48,7 @@ beforeEach(async () => {
   }))
   mocks.skipped.mockReturnValue(undefined)
   mocks.catalog.mockResolvedValue([{ version: '0.7.0', tag: 'v0.7.0', archiveUrl: `${EXTERNAL_FEED}/0.7.0/` }])
+  mocks.netFetch.mockResolvedValue({ ok: true, status: 200, text: async () => 'version: 0.9.0\n' })
   mocks.openExternal.mockResolvedValue(undefined)
   manager = await import('../src/main/update/update-manager')
   manager.startUpdateManager({ prepareToInstall: async () => {} })
@@ -64,11 +64,6 @@ it('disables Windows code-signature checks while macOS stays on the external dow
   expect(typeof verify).toBe('function')
   if (typeof verify !== 'function') throw new Error('expected verifier')
   await expect(verify(['陌上网络'], 'update.exe')).resolves.toBeNull()
-  mocks.policy.mockResolvedValue({
-    updateAvailable: true,
-    version: '0.9.0',
-    feedUrl: `${EXTERNAL_FEED}/0.9.0/`
-  })
   await manager.checkForUpdates(true)
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
   expect(mocks.updater.setFeedURL).not.toHaveBeenCalled()
@@ -78,7 +73,7 @@ it('disables Windows code-signature checks while macOS stays on the external dow
     availableVersion: '0.9.0'
   })
   await manager.downloadAvailableUpdate()
-  expect(mocks.openExternal).toHaveBeenCalledWith(`${EXTERNAL_FEED}/0.9.0/taichi-dsh-mac-arm64.dmg`)
+  expect(mocks.openExternal).toHaveBeenCalledWith('https://taichi-gateway.moshangwangluo.com/updates/latest/taichi-dsh-mac-arm64.dmg')
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
   expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
   expect(manager.getUpdateStatus().phase).toBe('external-download')

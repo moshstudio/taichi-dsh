@@ -1,12 +1,12 @@
-# Desktop rollout and diagnostic integration
+# Desktop update and diagnostic integration
 
 Packaged Desktop initializes this service after acquiring the single-instance lock, before creating webContents or starting Harness. Development builds do not send production diagnostics. Electron `net.fetch` uses the app's network/proxy configuration; requests begin after app readiness.
 
 ## Update contract
 
-`GET https://taichi-gateway.moshangwangluo.com/v1/updates/check` sends installationId, currentVersion and platform (`mac`, `mac-intel`, or `windows`). There is no channel/architecture field. The backend derives release type from SemVer. A successful policy returns `feedUrl`: any trusted HTTPS generic-feed directory (pathname ends with `/`, no credentials/query/hash). That URL may be the gateway archive, or an external host such as OSS, GitHub, or Cloudflare. The version index at `/updates/versions.json` uses the same rule for each entry's `archiveUrl`. A configured `TAICHI_GATEWAY_URL`, or a healthy local gateway, replaces only the policy/index host. Release publication writes rollout rules with `CRASH_ADMIN_TOKEN`, which must equal the gateway's `DESKTOP_RELEASE_TOKEN`, at `/lundan/api/releases`. Cohort `sha256-installation-v1` keeps an installation in the same percentage bucket until the seed changes. `manual=true` skips only that percentage.
+Installed builds read the published latest channel. Windows fetches `https://taichi-gateway.moshangwangluo.com/updates/latest/latest.yml`; macOS fetches `latest-mac.yml` from the same directory. A configured `TAICHI_GATEWAY_URL`, or a healthy local gateway, replaces only that host. Publication of those metadata files is enough: update checks do not require a gateway release rule, percentage cohort, or `CRASH_ADMIN_TOKEN`.
 
-Automatic checks and the normal manual check obey the same decision. No matching rule means **no update**, not full rollout. An unavailable/malformed policy fails the check without falling back to the public latest feed. A selected version pins the generic provider to the policy `feedUrl`; mismatched metadata cannot enter the available/download UI. Downloads still require user acceptance. Explicit version-history installs use that release's `archiveUrl` from the index, with the same HTTPS feed validation and downgrade bypass.
+A newer published version pins the generic provider to `/updates/latest/`. Mismatched archive metadata cannot enter the available/download UI. Downloads still require user acceptance. Explicit version-history installs use that release's `archiveUrl` from `/updates/versions.json`, with HTTPS feed validation and downgrade bypass. Builds older than this contract still query `GET /v1/updates/check` and will not see a release until they install a build that reads the latest channel, or until a matching gateway rule exists for those older clients.
 
 ## Diagnostic contract
 
@@ -22,7 +22,7 @@ This does not yet track installer/download errors or correlate upgrade attempts 
 
 ## Unsigned update boundary
 
-Windows in-app updates use the generic feed with code-signature verification disabled. A matching sha512 in `latest.yml` is required; a corrupted package must fail before install. Integrity is HTTPS plus that feed sha512, whether the feed is on the gateway or an external host. macOS does not call `downloadUpdate` or `quitAndInstall` for a user-accepted update or a history install. It opens `{feedUrl}taichi-dsh-mac-<arch>.dmg` only when `feedUrl` (policy or index `archiveUrl`) passes the trusted HTTPS feed check. Recovery rollback still uses the existing installer path and is not part of this unsigned user flow.
+Windows in-app updates use the generic feed with code-signature verification disabled. A matching sha512 in `latest.yml` is required; a corrupted package must fail before install. Integrity is HTTPS plus that feed sha512, whether the feed is on the gateway or an external host. macOS does not call `downloadUpdate` or `quitAndInstall` for a user-accepted update or a history install. It opens `{feedUrl}taichi-dsh-mac-<arch>.dmg` only when `feedUrl` (`/updates/latest/` or index `archiveUrl`) passes the trusted HTTPS feed check. Recovery rollback still uses the existing installer path and is not part of this unsigned user flow.
 
 Packaged acceptance, not covered by unit tests:
 
