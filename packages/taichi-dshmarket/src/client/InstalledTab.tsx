@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { Button, DisclosureRow, Input, Menu, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './Market.module.css'
+import p0b from './MarketP0B.module.css'
 import { SearchInput } from './SearchInput.tsx'
 import {
   installedListMessage,
@@ -131,14 +132,14 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
     <>
       {/* On the Plugins page the update actions live here, beside the rows
           they act on, instead of in the tab row on every tab. */}
-      <div className={css.installedTopRow}>
+      <div className={`${css.installedTopRow} ${p0b.installedTopRow}`}>
         <div className={css.viewBar}>
           <button type="button" className={installedView === 'list' ? `${css.viewBtn} ${css.viewOn}` : css.viewBtn} onClick={() => setInstalledView('list')}>{t('tabList')}</button>
           <button type="button" className={installedView === 'groups' ? `${css.viewBtn} ${css.viewOn}` : css.viewBtn} onClick={() => setInstalledView('groups')}>{t('tabGroups')}</button>
         </div>
         <div className={css.installedBatch}>{batchActions}</div>
       </div>
-      <div className={css.installedFilters} role="group" aria-label={t('filtersButton')}>
+      <div className={`${css.installedFilters} ${p0b.installedFilters}`} role="group" aria-label={t('filtersButton')}>
         {(['all', 'updates', 'problems', 'disabled'] as const).map(filter => (
           <button
             key={filter}
@@ -149,7 +150,7 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
           >{t(filter === 'all' ? 'filterAll' : filter === 'updates' ? 'filterUpdates' : filter === 'problems' ? 'filterProblems' : 'filterDisabled')}</button>
         ))}
       </div>
-      <div className={css.tabSearchRow}>
+      <div className={`${css.tabSearchRow} ${p0b.tabSearchRow}`}>
         <SearchInput key="installed" resetToken={installedSearchReset} className={css.tabSearch} placeholder={t('searchPh')} value={qInstalled} onCommit={setQInstalled} t={t} />
         {/* The order control belongs to the list only: groups are
             ordered by the user's own group order, and offering to
@@ -554,32 +555,28 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                         <span className={css.irowMenu}>{renderInstalledBlockMenu(name)}</span>
                       )}
                       </div>
-                      {(metaBits.length > 0 || updatable) && (
-                        <div className={css.irowMeta}>
-                          {metaBits.length > 0 && (
-                            <span className={css.irowMetaText} title={installedWhenTitle}>
-                              {metaBits.join(' · ')}
-                            </span>
-                          )}
-                          {/* Notes sit beside the installed version — the
-                              update button already says a newer cut exists,
-                              so a second "有新版本" band is just empty space. */}
-                          {updatable && (
-                            <button
-                              type="button"
-                              className={css.notesLink}
-                              onClick={() => openNotes(
-                                name,
-                                status?.current ?? null,
-                                status?.latest ?? null,
-                                // Prefer the mature install target (#1193); else latest.
-                                status?.eligibleVersion ?? status?.latest ?? null,
-                                repoUrl,
-                              )}
-                            >{`${t('notesLink')} ›`}</button>
-                          )}
-                        </div>
-                      )}
+                      <details className={`${css.irowDetail} ${p0b.rowDetail}`} open={isInstalledProblem(rowKind(name)) || undefined}>
+                      <summary className={css.irowDetailSummary}>{t('rowDetails')}</summary>
+                      <div className={`${css.irowMeta} ${p0b.rowMeta}`}>
+                        {metaBits.length > 0 && (
+                          <span className={css.irowMetaText} title={installedWhenTitle}>
+                            {metaBits.join(' · ')}
+                          </span>
+                        )}
+                        {updatable && (
+                          <button
+                            type="button"
+                            className={css.notesLink}
+                            onClick={() => openNotes(
+                              name,
+                              status?.current ?? null,
+                              status?.latest ?? null,
+                              status?.eligibleVersion ?? status?.latest ?? null,
+                              repoUrl,
+                            )}
+                          >{`${t('notesLink')} ›`}</button>
+                        )}
+                      </div>
                       {specRedundant
                         ? null
                         : localPath !== null
@@ -617,8 +614,6 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                           which is what someone with forty plugins
                           is asking. The original stays one click
                           away rather than being lost. */}
-                      <details className={css.irowDetail} open={isInstalledProblem(rowKind(name)) || undefined}>
-                      <summary className={css.irowDetailSummary}>{t('rowDetails')}</summary>
                       <div className={css.irowDescBand}>
                         {notingName === name
                           ? (
@@ -814,6 +809,7 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                           </div>
                         </div>
                       )}
+                      </div>
                       </details>
                     </div>
                     {/* At half width the identity and the controls cannot
@@ -828,7 +824,7 @@ export function InstalledTab({ c }: { c: InstalledTabCtx }) {
                         inventory uses for exactly this state. */}
                     {!missing && (() => {
                       const kind = rowKind(name)
-                      const label = showEnabledLabel(kind) ? t('switchOnLabel') : statusText(kind)
+                      const label = statusText(kind)
                       if (label === '') return null
                       return (
                       <span className={css.stateTag} role="status" data-on={kind === 'live' || kind === 'restart' ? 'true' : 'false'}>

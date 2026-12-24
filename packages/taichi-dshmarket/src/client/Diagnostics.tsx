@@ -23,6 +23,7 @@ import {
   IconRefreshOutline14,
 } from './icons.ts'
 import css from './Market.module.css'
+import secondary from './MarketSecondary.module.css'
 import { api } from './market-data.ts'
 import type { Translate } from './market-data.ts'
 import { PresetPanel } from './preset-panel.tsx'
@@ -158,17 +159,14 @@ interface CheckReport {
 function Section(props: {
   title: string
   count: number
-  empty: string
   defaultOpen?: boolean
   problem?: boolean
   overview?: ReactNode
-  /** Render `children` even at count 0 (e.g. a zero-mismatch peer block whose
-   * informational disclosure must stay reachable). */
-  alwaysShowBody?: boolean
   children: ReactNode
 }) {
-  const { title, count, empty, defaultOpen, problem = true, overview, alwaysShowBody = false, children } = props
+  const { title, count, defaultOpen, problem = true, overview, children } = props
   const [open, setOpen] = useState(defaultOpen ?? false)
+  if (count === 0) return null
   const alert = problem && count > 0
   return (
     <section className={css.diagSection}>
@@ -182,7 +180,7 @@ function Section(props: {
       </button>
       {!open && overview !== undefined && <div className={css.sectionOverview}>{overview}</div>}
       <div className={css.collapseBody} style={open ? undefined : { display: 'none' }}>
-        {count === 0 && !alwaysShowBody ? <div className={css.diagEmpty}>{empty}</div> : children}
+        {children}
       </div>
     </section>
   )
@@ -243,6 +241,7 @@ export function Diagnostics(props: { t: Translate }) {
   const { t } = props
   const [report, setReport] = useState<CheckReport | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(true)
   const [orderOpen, setOrderOpen] = useState(false)
   const [explainOpen, setExplainOpen] = useState(false)
   const [snapOpen, setSnapOpen] = useState(false)
@@ -253,7 +252,10 @@ export function Diagnostics(props: { t: Translate }) {
   const [fixFallback, setFixFallback] = useState<string | null>(null)
   /** Bump to re-run the /taichi-dsh-market/check fetch after an order/snapshot-restore apply. */
   const [version, setVersion] = useState(0)
-  const refresh = useCallback(() => setVersion(v => v + 1), [])
+  const refresh = useCallback(() => {
+    setChecking(true)
+    setVersion(v => v + 1)
+  }, [])
 
   // --- issue #98 phase 2 (step 1): community-bundle ordering ---------------
   /** Community bundle names from the report, in declared order. */
@@ -411,11 +413,17 @@ export function Diagnostics(props: { t: Translate }) {
       .catch((err: unknown) => {
         if (live) setError(err instanceof Error ? err.message : String(err))
       })
+      .finally(() => { if (live) setChecking(false) })
     return () => { live = false }
   }, [version])
 
   if (error !== null) {
-    return <div className={css.err}>{t('checkLoadFail')}{error}</div>
+    return (
+      <div className={secondary.diagnosticSummary}>
+        <span className={css.err} role="alert">{t('checkLoadFail')}{error}</span>
+        <Button variant="outline" size="sm" onClick={refresh}>{t('checkRefresh')}</Button>
+      </div>
+    )
   }
   if (report === null) {
     return (
@@ -447,7 +455,9 @@ export function Diagnostics(props: { t: Translate }) {
   const catInfo = peerInfo.length
   const catMulti = report.multiVersion.length
   const catOrder = report.orderConflicts?.length ?? 0
-  const anyIssue = catConflict + catRisk + catWarn + catInfo + catMulti + catOrder > 0
+  const anyIssue = !summary.ok || summary.errors.length > 0 || summary.warnings.length > 0
+    || catConflict + catRisk + catWarn + catInfo + catMulti + catOrder > 0
+    || report.orphans.length > 0 || (report.configNamespaces?.length ?? 0) > 0
   // AI-fix only shows for HARD issues — boot errors, duplicate entries, or a
   // directional peer RISK. Optional peers, aboveMax without an explicit
   // bound, and unknown rows are warning/info and never nudge an agent into
@@ -530,40 +540,21 @@ export function Diagnostics(props: { t: Translate }) {
 
   return (
     <div className={css.diagPage}>
-      <div className={css.diagSummary}>
-        <span className={summary.ok ? css.okState : css.err}>
-          <StateDot state={summary.ok ? 'done' : 'error'} size={8} />
-          {summary.ok ? (anyIssue ? t('checkIssues') : t('diagOkAll')) : t('checkIssues')}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkDuplicates')}>
-          <StateDot state="error" size={8} />{t('catConflict')}: {catConflict}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkPeerRisk')}>
-          <StateDot state="error" size={8} />{t('catRisk')}: {catRisk}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkPeerWarning')}>
-          <StateDot state="warning" size={8} />{t('catWarn')}: {catWarn}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkPeerInfoTier')}>
-          <StateDot state="ongoing" size={8} />{t('catInfo')}: {catInfo}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkMultiVersion')}>
-          <StateDot state="warning" size={8} />{t('checkMultiVersion')}: {catMulti}
-        </span>
-        <span className={css.diagSummaryItem} title={t('checkOrderTip')}>
-          <StateDot state="warning" size={8} />{t('catOrder')}: {catOrder}
-        </span>
-        <span className={css.grow} />
+      <div className={secondary.diagnosticSummary} aria-busy={checking}>
+        <div className={secondary.diagnosticStatus} role="status">
+          <span className={checking ? css.spec : anyIssue ? css.err : css.okState}>
+            <StateDot state={checking ? 'ongoing' : anyIssue ? 'error' : 'done'} size={8} />
+            {t(checking ? 'checkLoading' : anyIssue ? 'checkIssues' : 'diagOkAll')}
+          </span>
+        </div>
         {hasHardIssues && (
           <Button variant="outline" size="sm" onClick={startAgentFix} title={t('aiFixHint')}>
             {t('aiFix')}
           </Button>
         )}
-        <Button variant="ghost" size="sm" aria-label={t('checkRefresh')} onClick={refresh}>
-          <IconRefreshOutline14 size={14} />
+        <Button variant="outline" size="sm" icon={<IconRefreshOutline14 size={14} />} disabled={checking} onClick={refresh}>
+          {t('checkRefresh')}
         </Button>
-        <span className={css.diagSummaryMeta} title={report.profile}>{t('checkProfile')}: {report.profile}</span>
-        <span className={css.diagSummaryMeta}>{new Date(report.scannedAt).toLocaleString()}</span>
       </div>
       {fixMsg !== null && <div className={css.okState}>{fixMsg}</div>}
       {fixFallback !== null && (
@@ -579,305 +570,302 @@ export function Diagnostics(props: { t: Translate }) {
         </div>
       )}
 
-      <CollapsibleSection title={t('diagExplain')} open={explainOpen} onToggle={() => setExplainOpen(o => !o)}>
-        <p className={css.panelNote}>{t('diagExplainText')}</p>
-        <div className={css.diagList}>
-          <div className={css.spec}>{t('diagTermBundle')}</div>
-          <div className={css.spec}>{t('diagTermEntry')}</div>
-          <div className={css.spec}>{t('diagTermPeer')}</div>
-          <div className={css.spec}>{t('diagTermShadow')}</div>
-          <div className={css.spec}>{t('diagTermOrphan')}</div>
-          <div className={css.spec}>{t('diagTermOrder')}</div>
-        </div>
-      </CollapsibleSection>
-
-      <Section
-        title={t('checkErrors')}
-        count={summary.errors.length}
-        empty={t('checkErrorsEmpty')}
-        overview={summary.errors.length > 0 ? summary.errors[0] : undefined}
-      >
-        <div className={css.diagList}>
-          {summary.errors.map((line, i) => (
-            <div key={i} className={css.err}>{line}</div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title={t('checkWarnings')}
-        count={summary.warnings.length}
-        empty={t('checkWarningsEmpty')}
-        overview={summary.warnings.length > 0 ? summary.warnings[0] : undefined}
-      >
-        <div className={css.diagList}>
-          {summary.warnings.map((line, i) => (
-            <div key={i} className={css.warnLine}><span>{line}</span></div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title={t('checkBundles')}
-        count={report.bundles.length}
-        empty={t('checkBundlesEmpty')}
-        problem={false}
-        overview={
-          <span>
-            {t('checkOfficial')} × {report.bundles.filter(b => b.kind === 'official').length}
-            {' · '}
-            {t('checkCommunity')} × {report.bundles.filter(b => b.kind === 'community').length}
-          </span>
-        }
-      >
-        {report.bundles.map((bundle, i) => (
-          <div key={bundle.name} className={css.diagBundle}>
-            <div className={css.diagRow}>
-              <span className={css.diagIndex}>{i + 1}</span>
-              <span className={css.diagArrow}>→</span>
-              <span className={css.nm}>{bundle.name}</span>
-              <span className={bundle.kind === 'official' ? css.diagBadgeOfficial : css.diagBadgeCommunity}>
-                {bundle.kind === 'official' ? t('checkOfficial') : t('checkCommunity')}
-              </span>
-              {bundle.error !== null && <span className={css.err}>{bundle.error}</span>}
-              {bundle.parseError !== null && <span className={css.err}>{t('checkPatch')}: {bundle.parseError}</span>}
-            </div>
-            <div className={css.diagMeta}>
-              <span className={css.diagKey}>{t('checkSource')}</span>
-              <code className={css.spec}>{bundle.source}</code>
-            </div>
-            <div className={css.diagMeta}>
-              <span className={css.diagKey}>{t('checkEntries')}</span>
-              <code className={css.spec}>{bundle.entries.length > 0 ? bundle.entries.join(', ') : '—'}</code>
-            </div>
-            {bundle.directory !== null && (
-              <div className={css.diagMeta}>
-                <span className={css.diagKey}>{t('checkDir')}</span>
-                <code className={css.spec}>{bundle.directory}</code>
-              </div>
-            )}
-            {bundle.patchPath !== null && (
-              <div className={css.diagMeta}>
-                <span className={css.diagKey}>{t('checkPatch')}</span>
-                <code className={css.spec}>{bundle.patchPath}</code>
-              </div>
-            )}
+      <details className={secondary.disclosure} open={anyIssue || undefined}>
+        <summary>{t('diagDetails')}</summary>
+        <div className={secondary.reportBody}>
+          <div className={secondary.reportMeta}>
+            <span>{t('checkProfile')}: {report.profile}</span>
+            <span>{new Date(report.scannedAt).toLocaleString()}</span>
           </div>
-        ))}
-      </Section>
-
-      <Section
-        title={t('checkDuplicates')}
-        count={report.duplicates.length}
-        empty={t('checkDuplicatesEmpty')}
-        overview={report.duplicates.length > 0 ? `${report.duplicates[0]?.id} × ${report.duplicates[0]?.count}` : undefined}
-      >
-        <div className={css.diagList}>
-          {report.duplicates.map(dup => (
-            <div key={dup.id} className={css.diagRow}>
-              <code className={css.diagVal}>{dup.id}</code>
-              <span className={css.err}>× {dup.count}</span>
-              <span className={css.spec}>{dup.layers.join(' / ')}</span>
+          <CollapsibleSection title={t('diagExplain')} open={explainOpen} onToggle={() => setExplainOpen(o => !o)}>
+            <p className={css.panelNote}>{t('diagExplainText')}</p>
+            <div className={css.diagList}>
+              <div className={css.spec}>{t('diagTermBundle')}</div>
+              <div className={css.spec}>{t('diagTermEntry')}</div>
+              <div className={css.spec}>{t('diagTermPeer')}</div>
+              <div className={css.spec}>{t('diagTermShadow')}</div>
+              <div className={css.spec}>{t('diagTermOrphan')}</div>
+              <div className={css.spec}>{t('diagTermOrder')}</div>
             </div>
-          ))}
-        </div>
-      </Section>
+          </CollapsibleSection>
 
-      <Section
-        title={t('checkPeerRisk')}
-        count={peerRisk.length}
-        empty={t('checkPeerRiskEmpty')}
-        overview={peerRisk.length > 0
-          ? `${peerRisk[0].plugin} → ${peerRisk[0].name}@${peerRisk[0].range}（${t('checkResolved')}: ${peerRisk[0].resolved ?? '—'}）`
-          : undefined}
-      >
-        <div className={css.diagList}>
-          {peerRisk.map((peer, i) => (
-            <div key={i} className={css.diagRow}>
-              <code className={css.diagVal}>{peer.name}</code>
-              <span className={css.nm}>{peer.plugin}</span>
-              <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
-              <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
-              <span className={css.diagBadgeShadow}>{peerRiskLabel(peer, t)}</span>
+          <Section
+            title={t('checkErrors')}
+            count={summary.errors.length}
+            overview={summary.errors.length > 0 ? summary.errors[0] : undefined}
+          >
+            <div className={css.diagList}>
+              {summary.errors.map((line, i) => (
+                <div key={i} className={css.err}>{line}</div>
+              ))}
             </div>
-          ))}
-        </div>
-      </Section>
+          </Section>
 
-      <Section
-        title={t('checkPeerWarning')}
-        count={peerWarning.length}
-        empty={t('checkPeerWarningEmpty')}
-        overview={peerWarning.length > 0
-          ? `${peerWarning[0].plugin} → ${peerWarning[0].name}@${peerWarning[0].range}（${peerWarningLabel(peerWarning[0], t)}）`
-          : undefined}
-      >
-        <div className={css.diagList}>
-          {peerWarning.map((peer, i) => (
-            <div key={i} className={css.diagRow}>
-              <code className={css.diagVal}>{peer.name}</code>
-              <span className={css.nm}>{peer.plugin}</span>
-              <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
-              <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
-              <span className={css.diagBadgeWarn}>{peerWarningLabel(peer, t)}</span>
+          <Section
+            title={t('checkWarnings')}
+            count={summary.warnings.length}
+            overview={summary.warnings.length > 0 ? summary.warnings[0] : undefined}
+          >
+            <div className={css.diagList}>
+              {summary.warnings.map((line, i) => (
+                <div key={i} className={css.warnLine}><span>{line}</span></div>
+              ))}
             </div>
-          ))}
-        </div>
-      </Section>
+          </Section>
 
-      <Section
-        title={t('checkPeerInfoTier')}
-        count={peerInfo.length}
-        empty={t('checkPeerInfoTierEmpty')}
-        problem={false}
-        overview={peerInfo.length > 0
-          ? `${peerInfo[0].plugin} → ${peerInfo[0].name}@${peerInfo[0].range}`
-          : undefined}
-      >
-        <div className={css.diagList}>
-          {peerInfo.map((peer, i) => (
-            <div key={i} className={css.diagRow}>
-              <code className={css.diagVal}>{peer.name}</code>
-              <span className={css.nm}>{peer.plugin}</span>
-              <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
-              <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
-              {peer.satisfied === null
-                ? <span className={css.diagBadgeInfo}>{t('checkUnknown')}</span>
-                : <span className={css.diagBadgeInfo}>{t('peerInfoUnverified')}</span>}
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title={t('checkPeerSatisfied')}
-        count={peerSatisfied.length}
-        empty={t('checkPeerSatisfiedEmpty')}
-        problem={false}
-        overview={peerSatisfied.length > 0
-          ? `${peerSatisfied[0].plugin} → ${peerSatisfied[0].name}@${peerSatisfied[0].range}`
-          : undefined}
-      >
-        <div className={css.diagList}>
-          {peerSatisfied.map((peer, i) => (
-            <div key={i} className={css.diagRow}>
-              <code className={css.diagVal}>{peer.name}</code>
-              <span className={css.nm}>{peer.plugin}</span>
-              <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
-              <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
-              <span className={css.okState}>{t('checkSatisfied')}</span>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title={t('checkMultiVersion')}
-        count={report.multiVersion.length}
-        empty={t('checkMultiEmpty')}
-        overview={report.multiVersion.length > 0 ? `${report.multiVersion[0]?.name}: ${report.multiVersion[0]?.versions.join(' / ')}` : undefined}
-      >
-        <div className={css.diagList}>
-          {report.multiVersion.map(mv => (
-            <div key={mv.name} className={css.diagRow}>
-              <code className={css.diagVal}>{mv.name}</code>
-              <span className={css.spec}>{mv.versions.join(' / ')}</span>
-              {mv.hoisted !== null && <span className={css.spec}>{t('checkHoisted')}: {mv.hoisted}</span>}
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title={t('checkOverrides')}
-        count={report.overrides.length}
-        empty={t('checkOverridesEmpty')}
-        overview={report.overrides.length > 0 ? `${report.overrides[0]?.id} ← ${report.overrides[0]?.layer}` : undefined}
-      >
-        <div className={css.diagList}>
-          {report.overrides.map((ov, i) => (
-            <div key={i} className={css.ovRow}>
-              <code className={css.diagVal}>{ov.id}</code>
-              <span className={css.ovArrow}>←</span>
-              <span className={css.ovByTag}>{ov.layer}</span>
-              <span className={css.spec}>{t('checkOverridden')}</span>
-              <span className={css.ovFrom}>{ov.overriddenLayers.join(', ')}</span>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title={t('checkOrphans')}
-        count={report.orphans.length}
-        empty={t('checkOrphansEmpty')}
-        overview={report.orphans.length > 0 ? `${report.orphans[0]?.id}（${t(orphanKindLabel(report.orphans[0]?.reason ?? ''))}）` : undefined}
-      >
-        <div className={css.diagList}>
-          {report.orphans.map((orphan, i) => (
-            <div key={i} className={css.orphRow}>
-              <span className={css.orphBadge}>{t(orphanKindLabel(orphan.reason))}</span>
-              <code className={css.diagVal}>{orphan.id}</code>
-              <span className={css.nm}>{orphan.layer}</span>
-              <span className={css.spec}>{orphan.reason}</span>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      {/* Leftovers (#663). Informational: nothing here stops a boot, and the
-          user cannot see any of it from the profile's package.json. */}
-      <Section
-        title={t('checkResiduals')}
-        count={report.residuals?.length ?? 0}
-        empty={t('checkResidualsEmpty')}
-        problem={false}
-        overview={report.residuals?.[0]?.path}
-      >
-        <p className={css.panelNote}>{t('checkResidualsHint')}</p>
-        <div className={css.diagList}>
-          {(report.residuals ?? []).map(residual => (
-            <div key={residual.path} className={css.diagRow}>
-              <span className={css.nm}>{residual.name}</span>
-              <span className={css.spec}>
-                {t(residual.kind === 'tmp-directory'
-                  ? 'checkResidualTmp'
-                  : residual.kind === 'empty-directory' ? 'checkResidualEmpty' : 'checkResidualIncomplete')}
+          <Section
+            title={t('checkBundles')}
+            count={report.bundles.length}
+            problem={false}
+            overview={
+              <span>
+                {t('checkOfficial')} × {report.bundles.filter(b => b.kind === 'official').length}
+                {' · '}
+                {t('checkCommunity')} × {report.bundles.filter(b => b.kind === 'community').length}
               </span>
-              <code className={css.diagVal}>{residual.path}</code>
-            </div>
-          ))}
-        </div>
-      </Section>
+            }
+          >
+            {report.bundles.map((bundle, i) => (
+              <div key={bundle.name} className={css.diagBundle}>
+                <div className={css.diagRow}>
+                  <span className={css.diagIndex}>{i + 1}</span>
+                  <span className={css.diagArrow}>→</span>
+                  <span className={css.nm}>{bundle.name}</span>
+                  <span className={bundle.kind === 'official' ? css.diagBadgeOfficial : css.diagBadgeCommunity}>
+                    {bundle.kind === 'official' ? t('checkOfficial') : t('checkCommunity')}
+                  </span>
+                  {bundle.error !== null && <span className={css.err}>{bundle.error}</span>}
+                  {bundle.parseError !== null && <span className={css.err}>{t('checkPatch')}: {bundle.parseError}</span>}
+                </div>
+                <div className={css.diagMeta}>
+                  <span className={css.diagKey}>{t('checkSource')}</span>
+                  <code className={css.spec}>{bundle.source}</code>
+                </div>
+                <div className={css.diagMeta}>
+                  <span className={css.diagKey}>{t('checkEntries')}</span>
+                  <code className={css.spec}>{bundle.entries.length > 0 ? bundle.entries.join(', ') : '—'}</code>
+                </div>
+                {bundle.directory !== null && (
+                  <div className={css.diagMeta}>
+                    <span className={css.diagKey}>{t('checkDir')}</span>
+                    <code className={css.spec}>{bundle.directory}</code>
+                  </div>
+                )}
+                {bundle.patchPath !== null && (
+                  <div className={css.diagMeta}>
+                    <span className={css.diagKey}>{t('checkPatch')}</span>
+                    <code className={css.spec}>{bundle.patchPath}</code>
+                  </div>
+                )}
+              </div>
+            ))}
+          </Section>
 
-      {/* A client that reads its config from a name no loader entry serves
-          (#810). This one IS a defect — the plugin's settings are blank or
-          unwritable right now — but it is the plugin's own, not the
-          profile's, so it stays out of the summary warnings: nothing the user
-          can do to this profile fixes it. The section title says whose
-          problem it is and the hint says who has to change it. */}
-      <Section
-        title={t('checkConfigNamespaces')}
-        count={report.configNamespaces?.length ?? 0}
-        empty={t('checkConfigNamespacesEmpty')}
-        overview={report.configNamespaces?.[0]?.name}
-      >
-        <p className={css.panelNote}>{t('checkConfigNamespacesHint')}</p>
-        <div className={css.diagList}>
-          {(report.configNamespaces ?? []).map(finding => (
-            <div key={finding.name} className={css.diagRow}>
-              <span className={css.nm}>{finding.name}</span>
-              <span className={css.spec}>
-                {finding.namespaces.map(namespace => t('checkConfigNamespaceRow').replace('{0}', namespace)).join('；')}
-                {' — '}
-                {finding.ownEntryIds.length > 0
-                  ? `${t('checkConfigNamespaceOwn')}: ${finding.ownEntryIds.join(', ')}`
-                  : t('checkConfigNamespaceNone')}
-              </span>
+          <Section
+            title={t('checkDuplicates')}
+            count={report.duplicates.length}
+            overview={report.duplicates.length > 0 ? `${report.duplicates[0]?.id} × ${report.duplicates[0]?.count}` : undefined}
+          >
+            <div className={css.diagList}>
+              {report.duplicates.map(dup => (
+                <div key={dup.id} className={css.diagRow}>
+                  <code className={css.diagVal}>{dup.id}</code>
+                  <span className={css.err}>× {dup.count}</span>
+                  <span className={css.spec}>{dup.layers.join(' / ')}</span>
+                </div>
+              ))}
             </div>
-          ))}
+          </Section>
+
+          <Section
+            title={t('checkPeerRisk')}
+            count={peerRisk.length}
+            overview={peerRisk.length > 0
+              ? `${peerRisk[0].plugin} → ${peerRisk[0].name}@${peerRisk[0].range}（${t('checkResolved')}: ${peerRisk[0].resolved ?? '—'}）`
+              : undefined}
+          >
+            <div className={css.diagList}>
+              {peerRisk.map((peer, i) => (
+                <div key={i} className={css.diagRow}>
+                  <code className={css.diagVal}>{peer.name}</code>
+                  <span className={css.nm}>{peer.plugin}</span>
+                  <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
+                  <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
+                  <span className={css.diagBadgeShadow}>{peerRiskLabel(peer, t)}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={t('checkPeerWarning')}
+            count={peerWarning.length}
+            overview={peerWarning.length > 0
+              ? `${peerWarning[0].plugin} → ${peerWarning[0].name}@${peerWarning[0].range}（${peerWarningLabel(peerWarning[0], t)}）`
+              : undefined}
+          >
+            <div className={css.diagList}>
+              {peerWarning.map((peer, i) => (
+                <div key={i} className={css.diagRow}>
+                  <code className={css.diagVal}>{peer.name}</code>
+                  <span className={css.nm}>{peer.plugin}</span>
+                  <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
+                  <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
+                  <span className={css.diagBadgeWarn}>{peerWarningLabel(peer, t)}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={t('checkPeerInfoTier')}
+            count={peerInfo.length}
+            problem={false}
+            overview={peerInfo.length > 0
+              ? `${peerInfo[0].plugin} → ${peerInfo[0].name}@${peerInfo[0].range}`
+              : undefined}
+          >
+            <div className={css.diagList}>
+              {peerInfo.map((peer, i) => (
+                <div key={i} className={css.diagRow}>
+                  <code className={css.diagVal}>{peer.name}</code>
+                  <span className={css.nm}>{peer.plugin}</span>
+                  <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
+                  <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
+                  {peer.satisfied === null
+                    ? <span className={css.diagBadgeInfo}>{t('checkUnknown')}</span>
+                    : <span className={css.diagBadgeInfo}>{t('peerInfoUnverified')}</span>}
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={t('checkPeerSatisfied')}
+            count={peerSatisfied.length}
+            problem={false}
+            overview={peerSatisfied.length > 0
+              ? `${peerSatisfied[0].plugin} → ${peerSatisfied[0].name}@${peerSatisfied[0].range}`
+              : undefined}
+          >
+            <div className={css.diagList}>
+              {peerSatisfied.map((peer, i) => (
+                <div key={i} className={css.diagRow}>
+                  <code className={css.diagVal}>{peer.name}</code>
+                  <span className={css.nm}>{peer.plugin}</span>
+                  <span className={css.spec}>{t('checkRange')}: {peer.range}</span>
+                  <span className={css.spec}>{t('checkResolved')}: {peer.resolved ?? '—'}</span>
+                  <span className={css.okState}>{t('checkSatisfied')}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={t('checkMultiVersion')}
+            count={report.multiVersion.length}
+            overview={report.multiVersion.length > 0 ? `${report.multiVersion[0]?.name}: ${report.multiVersion[0]?.versions.join(' / ')}` : undefined}
+          >
+            <div className={css.diagList}>
+              {report.multiVersion.map(mv => (
+                <div key={mv.name} className={css.diagRow}>
+                  <code className={css.diagVal}>{mv.name}</code>
+                  <span className={css.spec}>{mv.versions.join(' / ')}</span>
+                  {mv.hoisted !== null && <span className={css.spec}>{t('checkHoisted')}: {mv.hoisted}</span>}
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={t('checkOverrides')}
+            count={report.overrides.length}
+            overview={report.overrides.length > 0 ? `${report.overrides[0]?.id} ← ${report.overrides[0]?.layer}` : undefined}
+          >
+            <div className={css.diagList}>
+              {report.overrides.map((ov, i) => (
+                <div key={i} className={css.ovRow}>
+                  <code className={css.diagVal}>{ov.id}</code>
+                  <span className={css.ovArrow}>←</span>
+                  <span className={css.ovByTag}>{ov.layer}</span>
+                  <span className={css.spec}>{t('checkOverridden')}</span>
+                  <span className={css.ovFrom}>{ov.overriddenLayers.join(', ')}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={t('checkOrphans')}
+            count={report.orphans.length}
+            overview={report.orphans.length > 0 ? `${report.orphans[0]?.id}（${t(orphanKindLabel(report.orphans[0]?.reason ?? ''))}）` : undefined}
+          >
+            <div className={css.diagList}>
+              {report.orphans.map((orphan, i) => (
+                <div key={i} className={css.orphRow}>
+                  <span className={css.orphBadge}>{t(orphanKindLabel(orphan.reason))}</span>
+                  <code className={css.diagVal}>{orphan.id}</code>
+                  <span className={css.nm}>{orphan.layer}</span>
+                  <span className={css.spec}>{orphan.reason}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          {/* Leftovers (#663). Informational: nothing here stops a boot, and the
+              user cannot see any of it from the profile's package.json. */}
+          <Section
+            title={t('checkResiduals')}
+            count={report.residuals?.length ?? 0}
+            problem={false}
+            overview={report.residuals?.[0]?.path}
+          >
+            <p className={css.panelNote}>{t('checkResidualsHint')}</p>
+            <div className={css.diagList}>
+              {(report.residuals ?? []).map(residual => (
+                <div key={residual.path} className={css.diagRow}>
+                  <span className={css.nm}>{residual.name}</span>
+                  <span className={css.spec}>
+                    {t(residual.kind === 'tmp-directory'
+                      ? 'checkResidualTmp'
+                      : residual.kind === 'empty-directory' ? 'checkResidualEmpty' : 'checkResidualIncomplete')}
+                  </span>
+                  <code className={css.diagVal}>{residual.path}</code>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          {/* A client that reads its config from a name no loader entry serves
+              (#810). This one IS a defect — the plugin's settings are blank or
+              unwritable right now — but it is the plugin's own, not the
+              profile's, so it stays out of the summary warnings: nothing the user
+              can do to this profile fixes it. The section title says whose
+              problem it is and the hint says who has to change it. */}
+          <Section
+            title={t('checkConfigNamespaces')}
+            count={report.configNamespaces?.length ?? 0}
+            overview={report.configNamespaces?.[0]?.name}
+          >
+            <p className={css.panelNote}>{t('checkConfigNamespacesHint')}</p>
+            <div className={css.diagList}>
+              {(report.configNamespaces ?? []).map(finding => (
+                <div key={finding.name} className={css.diagRow}>
+                  <span className={css.nm}>{finding.name}</span>
+                  <span className={css.spec}>
+                    {finding.namespaces.map(namespace => t('checkConfigNamespaceRow').replace('{0}', namespace)).join('；')}
+                    {' — '}
+                    {finding.ownEntryIds.length > 0
+                      ? `${t('checkConfigNamespaceOwn')}: ${finding.ownEntryIds.join(', ')}`
+                      : t('checkConfigNamespaceNone')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
         </div>
-      </Section>
+      </details>
 
       {/* issue #98 phase 2 (step 1): community-bundle ordering */}
       <CollapsibleSection title={t('orderSection')} count={order.length} open={orderOpen} onToggle={() => setOrderOpen(o => !o)}>

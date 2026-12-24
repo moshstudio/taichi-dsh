@@ -238,7 +238,7 @@ export function sortForPanel(list: readonly OperationRecord[]): OperationRecord[
 export function recordForUrl(list: readonly OperationRecord[], url: string): OperationRecord | null {
   for (let index = list.length - 1; index >= 0; index -= 1) {
     const record = list[index]
-    if (record.url === url) return record
+    if (record !== undefined && record.url === url) return record
   }
   return null
 }

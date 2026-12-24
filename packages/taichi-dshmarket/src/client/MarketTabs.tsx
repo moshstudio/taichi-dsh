@@ -2,9 +2,10 @@
  * The tab bodies of the Market section other than Installed: Backup, Discover, Favorites, Themes and Blocked, plus the "market gone" notice.
  */
 
-import { Button, Input, Menu, Pill, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import css from './Market.module.css'
+import secondary from './MarketSecondary.module.css'
 import { IconCloseOutline16 } from './icons.ts'
 import {
   IconChevronDownOutline14,
@@ -18,7 +19,7 @@ import { api, categoryLabel, formatCount, orderedCategories, themeSwatch } from 
 import { SearchInput } from './SearchInput.tsx'
 import { MarketLogo } from './MarketLogo.tsx'
 import { EmptyResults, FilterMenu, LoadMore, Pager } from './MarketListControls.tsx'
-import { CatalogGrid, Masonry } from './MarketLayout.tsx'
+import { CatalogGrid } from './MarketLayout.tsx'
 import type { MarketStateCtx } from './market-state.tsx'
 import type { MarketInstallCtx } from './market-install.ts'
 import type { MarketGroupsBackupCtx } from './market-groups-backup.ts'
@@ -28,7 +29,8 @@ import type { MarketOperationsCtx } from './market-operations.ts'
 import type { MarketSectionProps } from './market-types.ts'
 import { useAiSearch } from './AiSearch.tsx'
 import { AiRecommend } from './AiRecommend.tsx'
-import { RecommendationGrid } from './DiscoverStrip.tsx'
+import { DiscoverStrip } from './DiscoverStrip.tsx'
+import store from './DiscoverStore.module.css'
 import { ActiveFilters, CategoryRail } from './CategoryRail.tsx'
 import { RECOMMENDED_CATEGORY } from './discover-teasers.ts'
 
@@ -111,7 +113,6 @@ export function BackupTab({ c }: { c: BackupTabCtx }) {
       <section className={css.backupCard}>
         <h3>{t('backupLocal')}</h3>
         <p>{t('backupHint')}</p>
-        <p className={css.backupWarn}>{t('credsWarning')}</p>
         <div className={css.backupActions}>
           <Button
             variant="primary"
@@ -142,9 +143,16 @@ export function BackupTab({ c }: { c: BackupTabCtx }) {
             }}
           />
         </div>
+        <p className={css.backupWarn}>{t('credsWarning')}</p>
       </section>
-      <section className={css.backupCard}>
-        <h3>{t('webdav')}</h3>
+      <details className={secondary.disclosure} onToggle={event => {
+        if (!event.currentTarget.open) setPresetOpen(false)
+      }}>
+        <summary>
+          {t('webdav')}
+          {webdavNeedsPassword && <span className={secondary.disclosureWarning}>{t('webdavAutoBackupPaused')}</span>}
+        </summary>
+        <div className={secondary.backupForm}>
         <Menu
           open={presetOpen}
           onClose={() => setPresetOpen(false)}
@@ -207,11 +215,12 @@ export function BackupTab({ c }: { c: BackupTabCtx }) {
           onChange: setAutoBackup,
         })}
         <p>{t('webdavNote')}</p>
-        {webdavNeedsPassword && <p>{t('webdavAutoBackupPaused')}</p>}
-        <p className={css.backupWarn}>{t('credsWarning')}</p>
-      </section>
-      <section className={css.backupCard}>
-        <h3>{t('gist')}</h3>
+        </div>
+      </details>
+      <details className={secondary.disclosure}>
+        <summary>{t('gist')}</summary>
+        <div className={secondary.backupForm}>
+        <p>{t('gistNote')}</p>
         <Input
           className={css.backupInput}
           type="password"
@@ -249,10 +258,10 @@ export function BackupTab({ c }: { c: BackupTabCtx }) {
           </p>
         )}
         {gistMessage !== null && (
-          <div className={gistOk ? css.backupMessage : css.backupWarn}>{gistMessage}</div>
+          <div role={gistOk ? 'status' : 'alert'} className={gistOk ? css.backupMessage : css.backupWarn}>{gistMessage}</div>
         )}
-        <p>{t('gistNote')}</p>
-      </section>
+        </div>
+      </details>
     </div>
   )
 }
@@ -306,248 +315,202 @@ export function DiscoverTab({ c }: { c: DiscoverTabCtx }) {
     setSortDir, setSortField, setTimeRange, sortDir, sortField,
     surface, t, timeRange, totalPages, visibleCats,
   } = c
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const aiSearch = useAiSearch(t)
-  // AI picks resolved to the catalog's own entries (by repository URL: names
-  // are not unique), in the model's order, drawn exactly like ordinary results.
-  const aiPlugins = useMemo(() => {
-    if (aiSearch.picks === null || data === null) return null
-    const byUrl = new Map(data.plugins.map(plugin => [plugin.url, plugin]))
-    return aiSearch.picks.flatMap(pick => {
-      const plugin = byUrl.get(pick.url)
-      return plugin === undefined ? [] : [plugin]
-    })
-  }, [aiSearch.picks, data])
-  const showRecommendations = recommendedView && aiPlugins === null
-  return (
-    loadError !== null || data === null
-      ? <CatalogStatus c={c} />
-      : (
-              <div className={css.discoverLayout}>
-              <CategoryRail mode="rail" data={data} categories={categories} cat={cat} lang={lang} onSelect={setCat} t={t} />
-              <div className={css.discoverMain}>
-              <div className={css.stickyHead}>
-              <div className={css.tabSearchRow}>
-                <SearchInput key="discover" resetToken={discoverSearchReset} className={css.tabSearch} placeholder={t('searchPh')} value={q} onCommit={setQ} t={t} ai={aiSearch.mode} aiPlacement="beside" />
-                <div className={filtersOpen ? `${css.discoverFilters} ${css.discoverFiltersOpen}` : css.discoverFilters}>
-                <FilterMenu
-                  sortField={sortField}
-                  sortDir={sortDir}
-                  timeRange={timeRange}
-                  hostVersion={hostVersion}
-                  compatibleWithHost={compatibleWithHost}
-                  onSortField={setSortField}
-                  onSortDir={setSortDir}
-                  onTimeRange={setTimeRange}
-                  onCompatibleWithHost={setCompatibleWithHost}
-                  t={t}
-                />
-                </div>
-                <Button variant="ghost" size="sm" className={`${css.discoverFilterToggle} ${css.searchRowControl}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}>{t('filtersButton')}</Button>
-              </div>
-              <CategoryRail mode="chips" data={data} categories={categories} cat={cat} lang={lang} onSelect={setCat} t={t} />
-              <ActiveFilters
-                query={q}
-                category={cat}
-                categoryLabelText={cat === 'all' ? t('all') : cat === RECOMMENDED_CATEGORY ? t('categoryRecommended') : categoryLabel(data.categories, cat, lang)}
-                timeRange={timeRange}
-                timeLabel={timeRange === 'week' ? t('timeWeek') : timeRange === 'month' ? t('timeMonth') : timeRange === 'year' ? t('timeYear') : t('timeAll')}
-                sortField={sortField}
-                sortDir={sortDir}
-                sortLabel={sortField === 'stars' ? t('sortStars') : sortField === 'added' ? t('sortAdded') : t('sortDownloads')}
-                compatible={compatibleWithHost}
-                onClearQuery={() => { setQ(''); resetDiscoverSearch(value => value + 1) }}
-                onClearCategory={() => setCat('all')}
-                onClearTime={() => setTimeRange('all')}
-                onClearSort={() => { setSortField('downloads'); setSortDir('desc') }}
-                onClearCompat={() => setCompatibleWithHost(false)}
-                onClearAll={() => {
-                  setQ(''); resetDiscoverSearch(value => value + 1)
-                  setCat('all'); setTimeRange('all'); setSortField('downloads'); setSortDir('desc'); setCompatibleWithHost(false)
-                }}
-                t={t}
-              />
-                {compatibleWithHost && typeof hostVersion === 'string' && pageHostPackages.length > 0
-                  && loadedHostPackages >= pageHostPackages.length && (hostHiddenCount > 0 || hostUnavailableCount > 0) && (
-                  <HostFilterNote
-                    t={t}
-                    text={t(hostUnavailableCount > 0 ? 'hostFilterIncomplete' : 'hostFilterActive')
-                      .replace('{0}', hostVersion)
-                      .replace('{1}', String(hostHiddenCount))
-                      .replace('{2}', String(hostUnavailableCount))}
-                  />
-                )}
-              </div>
-              {aiSearch.status}
-              {showRecommendations ? (
-                <div className={css.highlightsPanel}>
-                  <RecommendationGrid
-                    titleId="taichi-dshm-recommend-install"
-                    title={t('recommendInstall')}
-                    help={t('recommendInstallHelp')}
-                    empty={t('empty')}
-                    plugins={recommendPlugins}
-                    renderCard={discoverCard}
-                  />
-                  <RecommendationGrid
-                    titleId="taichi-dshm-recently-added"
-                    title={t('recentlyAdded')}
-                    empty={t('empty')}
-                    plugins={recentPlugins}
-                    renderCard={discoverCard}
-                  />
-                  <AiRecommend
-                    t={t}
-                    lang={lang}
-                    plugins={data.plugins}
-                    renderCard={(plugin, reason) => discoverCard(plugin, reason, `recommend-ai:${plugin.url}`)}
-                  />
-                </div>
-              )
-                : (
-                    <>
-              {aiPlugins === null && (
-                <div className={css.catalogHead}>
-                  <h2 className={css.catalogHeading}>{t('catalogHeading')}</h2>
-                </div>
-              )}
-              {aiPlugins !== null
-                ? (aiPlugins.length === 0
-                    ? <EmptyResults message="aiSearchEmpty" t={t} onClear={() => aiSearch.clear()} />
-                    : <CatalogGrid items={aiPlugins} render={plugin => discoverCard(plugin)} />)
-                : pagePlugins.length === 0
-                ? <EmptyResults message={basePage.length > 0 ? 'hostFilterEmpty' : pluginsAll.length > 0 ? 'blockedFilteredEmpty' : 'empty'} t={t}
-                    onClear={data.plugins.length > 0 && (q !== '' || cat !== 'all' || timeRange !== 'all' || compatibleWithHost) ? () => {
-                      setQ(''); resetDiscoverSearch(value => value + 1)
-                      setCat('all'); setTimeRange('all'); setCompatibleWithHost(false)
-                      bodyRef.current?.querySelector('input')?.focus()
-                    } : undefined}
-                  />
-                : <CatalogGrid items={pagePlugins} render={plugin => discoverCard(plugin)} />}
-              {aiPlugins === null && pluginsUnblocked.length > 0 && (surface === 'plugins'
-                ? discoverMore.atCap
-                  ? <Button variant="ghost" size="sm" onClick={() => { bodyRef.current?.scrollTo({ top: 0 }) }}>{t('backToTop')}</Button>
-                  : <LoadMore more={discoverMore.more} onLoad={discoverMore.loadMore} t={t} />
-                : <Pager currentPage={currentPage} totalPages={totalPages} pageSize={pageSize}
-                    onGoToPage={goToPage} onChangePageSize={changePageSize} t={t} />)}
-                    </>
-                  )}
-              </div>
-              </div>
-          )
-  )
+  const [mode, setMode] = useState<'need' | 'recommend' | null>(null)
+  const [draft, setDraft] = useState(q)
+  const ai = useAiSearch(t)
+  const search = (text: string) => {
+    if (cat === RECOMMENDED_CATEGORY && text.trim()) setCat('all')
+    setQ(text)
+  }
+  const closeAi = () => { ai.clear(); setMode(null); search(draft) }
+  const selectCategory = (id: string) => {
+    ai.clear(); setMode(null); setCat(id)
+    if (id === RECOMMENDED_CATEGORY) {
+      setQ(''); resetDiscoverSearch(n => n + 1); setTimeRange('all'); setSortField('downloads'); setSortDir('desc')
+    }
+  }
+  const moveToCatalog = () => { if (cat === RECOMMENDED_CATEGORY) setCat('all') }
+  const picks = useMemo(() => {
+    if (!ai.picks || !data) return []
+    const byUrl = new Map(data.plugins.map(p => [p.url, p]))
+    return ai.picks.flatMap(pick => { const plugin = byUrl.get(pick.url); return plugin ? [{ plugin, why: pick.why }] : [] })
+  }, [ai.picks, data])
+  if (loadError !== null || data === null) return <CatalogStatus c={c} />
+  const browse = <Button size="sm" variant="ghost" onClick={() => selectCategory('all')}>{t('browseAllPlugins')} →</Button>
+  const clearSort = () => { setSortField('downloads'); setSortDir('desc') }
+  const emptyAction = timeRange !== 'all' ? { label: t('timeAll'), run: () => setTimeRange('all') }
+    : compatibleWithHost && basePage.length > 0 ? { label: t('hostAll'), run: () => setCompatibleWithHost(false) }
+    : q ? { label: t('clearSearch'), run: () => { setQ(''); resetDiscoverSearch(n => n + 1); bodyRef.current?.querySelector('input')?.focus() } }
+    : cat !== 'all' ? { label: t('browseAllPlugins'), run: () => selectCategory('all') } : null
+  const selected = !recommendedView && cat === RECOMMENDED_CATEGORY ? 'all' : cat
+  return <div className={css.discoverLayout}>
+    <CategoryRail mode="rail" data={data} categories={categories} cat={selected} lang={lang} onSelect={selectCategory} t={t} />
+    <div className={css.discoverMain}>
+      <div className={css.stickyHead}>
+        <div className={store.toolbar}>
+          <SearchInput key={mode === null ? 'ordinary' : 'ai'} className={store.search} resetToken={discoverSearchReset}
+            placeholder={t(mode === null ? 'searchPh' : 'aiSearchOn')} value={mode === null ? q : draft} onCommit={search} t={t}
+            explicit={mode === null ? undefined : { onDraft: setDraft, onSubmit: text => { if (mode === 'need') void ai.submit(text) } }} />
+          <Button size="sm" variant={mode === null ? 'outline' : 'primary'} aria-expanded={mode !== null} onClick={() => {
+            if (mode !== null) closeAi(); else { setDraft(q); setMode('need') }
+          }}>{t('discoverAi')}</Button>
+          {mode === null && <FilterMenu sortField={sortField} sortDir={sortDir} timeRange={timeRange} hostVersion={hostVersion}
+            compatibleWithHost={compatibleWithHost} onSortField={v => { moveToCatalog(); setSortField(v) }}
+            onSortDir={v => { moveToCatalog(); setSortDir(v) }} onTimeRange={v => { if (v !== 'all') moveToCatalog(); setTimeRange(v) }}
+            onCompatibleWithHost={setCompatibleWithHost} t={t} />}
+        </div>
+        <CategoryRail mode="chips" data={data} categories={categories} cat={selected} lang={lang} onSelect={selectCategory} t={t} />
+        {mode === null && <ActiveFilters timeRange={timeRange} timeLabel={t(timeRange === 'week' ? 'timeWeek' : timeRange === 'month' ? 'timeMonth' : timeRange === 'year' ? 'timeYear' : 'timeAll')}
+          sortField={sortField} sortDir={sortDir} sortLabel={`${t(sortField === 'stars' ? 'sortStars' : sortField === 'added' ? 'sortAdded' : 'sortDownloads')} · ${t(sortDir === 'asc' ? 'sortAsc' : 'sortDesc')}`}
+          compatible={compatibleWithHost} onClearTime={() => setTimeRange('all')} onClearSort={clearSort} onClearCompat={() => setCompatibleWithHost(false)}
+          onClearAll={() => { setTimeRange('all'); clearSort(); setCompatibleWithHost(false) }} t={t} />}
+        {mode === null && compatibleWithHost && typeof hostVersion === 'string' && pageHostPackages.length > 0
+          && loadedHostPackages >= pageHostPackages.length && (hostHiddenCount > 0 || hostUnavailableCount > 0) && <HostFilterNote t={t}
+            text={t(hostUnavailableCount > 0 ? 'hostFilterIncomplete' : 'hostFilterActive').replace('{0}', hostVersion).replace('{1}', String(hostHiddenCount)).replace('{2}', String(hostUnavailableCount))} />}
+      </div>
+      {mode !== null ? <section className={store.aiPanel} aria-label={t('discoverAi')}>
+        <div className={store.aiModes}>
+          <Button size="sm" variant={mode === 'need' ? 'outline' : 'ghost'} aria-pressed={mode === 'need'} onClick={() => setMode('need')}>{t('aiByNeed')}</Button>
+          <Button size="sm" variant={mode === 'recommend' ? 'outline' : 'ghost'} aria-pressed={mode === 'recommend'} onClick={() => { ai.clear(); setMode('recommend') }}>{t('aiForMe')}</Button>
+          <Button size="sm" variant="ghost" onClick={closeAi}>{t('keywordSearch')}</Button>
+        </div>
+        {mode === 'recommend' ? <AiRecommend t={t} lang={lang} plugins={data.plugins} renderCard={(p, why) => discoverCard(p, why)} /> : <>
+          <Button size="sm" variant="primary" disabled={!draft.trim() || ai.running} onClick={() => void ai.submit(draft)}>{t('searchSubmit')}</Button>
+          {ai.status}
+          {ai.picks !== null && <><h3>{t('aiSuggestions')}</h3>{picks.length > 0
+            ? <CatalogGrid items={picks} render={({ plugin, why }) => discoverCard(plugin, why)} /> : <p>{t('aiSearchEmpty')}</p>}</>}
+        </>}
+      </section> : recommendedView ? <>
+        <DiscoverStrip title={t('recommendInstall')} action={browse} plugins={recommendPlugins} renderCard={p => discoverCard(p, undefined, p.url, true)} t={t} />
+        <DiscoverStrip title={t('recentlyAdded')} action={recommendPlugins.length === 0 ? browse : undefined} plugins={recentPlugins} renderCard={p => discoverCard(p, undefined, p.url, true)} t={t} />
+        {recommendPlugins.length === 0 && recentPlugins.length === 0 && browse}
+      </> : <>
+        <h2 className={css.catalogHeading}>{t('catalogHeading')}</h2>
+        {pagePlugins.length > 0 ? <CatalogGrid items={pagePlugins} render={p => discoverCard(p)} /> : <div className={css.empty}>
+          <p>{t(basePage.length > 0 ? 'hostFilterEmpty' : pluginsAll.length > 0 ? 'blockedFilteredEmpty' : 'empty')}</p>
+          {emptyAction && <Button size="sm" variant="outline" onClick={emptyAction.run}>{emptyAction.label}</Button>}
+        </div>}
+        {pluginsUnblocked.length > 0 && (surface === 'plugins' ? discoverMore.atCap
+          ? <Button variant="ghost" size="sm" onClick={() => bodyRef.current?.scrollTo({ top: 0 })}>{t('backToTop')}</Button>
+          : <LoadMore more={discoverMore.more} onLoad={discoverMore.loadMore} t={t} />
+          : <Pager currentPage={currentPage} totalPages={totalPages} pageSize={pageSize} onGoToPage={goToPage} onChangePageSize={changePageSize} t={t} />)}
+      </>}
+    </div>
+  </div>
 }
-
 
 type FavoritesTabCtx = { props: MarketSectionProps } & CatalogStatusCtx
   & Pick<MarketStateCtx,
     'data' | 'favSortDir' | 'favSortField' | 'favTimeRange' | 'favoriteUrls' | 'qFavorites' |
-    'setFavSortDir' | 'setFavSortField' | 'setFavTimeRange' | 'setQFavorites' | 'surface'>
+    'setFavSortDir' | 'setFavSortField' | 'setFavTimeRange' | 'setQFavorites' | 'setTab' | 'surface'>
   & Pick<MarketInstallCtx,
     'favoriteListed' | 'favoritePagePlugins' | 'favoritePageThemes' | 'favoritePluginMore' |
     'favoritePluginPagination' | 'favoritePlugins' | 'favoriteStale' | 'favoriteThemeMore' |
     'favoriteThemePagination' | 'favoriteThemes' | 'favoritesAllStale'>
-  & Pick<MarketRenderCtx, 'pluginCard' | 'renderStaleFavorites' | 'themePluginCard'>
+  & Pick<MarketRenderCtx, 'discoverCard' | 'renderStaleFavorites' | 'themePluginCard'>
 
 export function FavoritesTab({ c }: { c: FavoritesTabCtx }) {
   const {
     data, favSortDir, favSortField, favTimeRange, favoriteListed, favoritePagePlugins,
     favoritePageThemes, favoritePluginMore, favoritePluginPagination, favoritePlugins, favoriteStale,
     favoriteThemeMore, favoriteThemePagination, favoriteThemes, favoriteUrls, favoritesAllStale,
-    pluginCard, qFavorites, renderStaleFavorites, setFavSortDir, setFavSortField, setFavTimeRange,
-    setQFavorites, surface, t, themePluginCard,
+    discoverCard, loadError, qFavorites, renderStaleFavorites, setFavSortDir, setFavSortField, setFavTimeRange,
+    setQFavorites, setTab, surface, t, themePluginCard,
   } = c
+  const [searchReset, setSearchReset] = useState(0)
+  const clearSearch = () => {
+    setQFavorites('')
+    setSearchReset(value => value + 1)
+  }
+  if (loadError !== null || data === null) return <CatalogStatus c={c} />
+  if (favoriteUrls.length === 0) {
+    return (
+      <div className={secondary.emptyState}>
+        <p>{t('favoritesEmpty')}</p>
+        <Button variant="primary" size="sm" onClick={() => setTab('discover')}>{t('favoritesBrowseDiscover')}</Button>
+      </div>
+    )
+  }
   return (
-    data === null
-      ? <CatalogStatus c={c} />
-      : favoriteUrls.length === 0
-        ? <div className={css.empty}>{t('favoritesEmpty')}</div>
-        : (
-            <>
-              <div className={css.themeToolbar}>
-                <SearchInput
-                  key="favorites"
-                  className={css.themeSearch}
-                  placeholder={t('searchFavoritesPh')}
-                  value={qFavorites}
-                  onCommit={setQFavorites}
-                  t={t}
-                />
-                <div className={css.themeToolbarActions}>
-                  <FilterMenu
-                    sortField={favSortField}
-                    sortDir={favSortDir}
-                    timeRange={favTimeRange}
-                    onSortField={setFavSortField}
-                    onSortDir={setFavSortDir}
-                    onTimeRange={setFavTimeRange}
-                    t={t}
-                  />
-                </div>
-              </div>
-              {favoriteListed.length === 0
-                ? favoritesAllStale
-                  ? (
-                      <div className={css.favoritesStaleOnly}>
-                        <div className={css.empty}>{t('favoritesStaleEmpty')}</div>
-                        {renderStaleFavorites()}
-                      </div>
-                    )
-                  : <div className={css.empty}>{t('empty')}</div>
-                : (
-                    <>
-                      {favoriteStale.length > 0 && (
-                        renderStaleFavorites()
-                      )}
-                      <div className={css.themeResultBar}>
-                        <span>{t('favoritesResultCount').replace('{0}', String(favoriteListed.length))}</span>
-                      </div>
-                      {favoritePlugins.length > 0 && (
-                        <>
-                          <h3 className={css.favoritesSectionHead}>
-                            {t('favoritesPluginsSection').replace('{0}', String(favoritePlugins.length))}
-                          </h3>
-                          <Masonry items={favoritePagePlugins} render={plugin => pluginCard(plugin)} />
-                          {surface === 'plugins'
-                            ? <LoadMore more={favoritePluginMore.more} onLoad={favoritePluginMore.loadMore} t={t} />
-                            : (
-                                <Pager
-                                  currentPage={favoritePluginPagination.currentPage}
-                                  totalPages={favoritePluginPagination.totalPages}
-                                  pageSize={favoritePluginPagination.pageSize}
-                                  onGoToPage={favoritePluginPagination.goToPage}
-                                  onChangePageSize={favoritePluginPagination.changePageSize}
-                                  t={t}
-                                />
-                              )}
-                        </>
-                      )}
-                      {favoriteThemes.length > 0 && (
-                        <>
-                          <h3 className={css.favoritesSectionHead}>
-                            {t('favoritesThemesSection').replace('{0}', String(favoriteThemes.length))}
-                          </h3>
-                          <div className={css.themeGallery}>
-                            {favoritePageThemes.map(themePluginCard)}
-                          </div>
-                          {surface === 'plugins'
-                            ? <LoadMore more={favoriteThemeMore.more} onLoad={favoriteThemeMore.loadMore} t={t} />
-                            : (
-                                <Pager
-                                  currentPage={favoriteThemePagination.currentPage}
-                                  totalPages={favoriteThemePagination.totalPages}
-                                  pageSize={favoriteThemePagination.pageSize}
-                                  onGoToPage={favoriteThemePagination.goToPage}
-                                  onChangePageSize={favoriteThemePagination.changePageSize}
-                                  t={t}
-                                />
-                              )}
-                        </>
-                      )}
-                    </>
-                  )}
-            </>
-          )
+    <div className={secondary.collection}>
+      {!favoritesAllStale && (
+        <div className={secondary.toolbar}>
+          <SearchInput
+            key="favorites"
+            resetToken={searchReset}
+            className={css.themeSearch}
+            placeholder={t('searchFavoritesPh')}
+            value={qFavorites}
+            onCommit={setQFavorites}
+            t={t}
+          />
+          <div className={secondary.toolbarActions}>
+            <FilterMenu
+              sortField={favSortField}
+              sortDir={favSortDir}
+              timeRange={favTimeRange}
+              onSortField={setFavSortField}
+              onSortDir={setFavSortDir}
+              onTimeRange={setFavTimeRange}
+              t={t}
+            />
+          </div>
+        </div>
+      )}
+      {favoriteListed.length === 0 && !favoritesAllStale && (
+        <div className={secondary.emptyState}>
+          <p>{t('empty')}</p>
+          <div className={secondary.toolbarActions}>
+            {qFavorites !== '' && <Button variant="outline" size="sm" onClick={clearSearch}>{t('clearSearch')}</Button>}
+            {favTimeRange !== 'all' && <Button variant="outline" size="sm" onClick={() => setFavTimeRange('all')}>{t('clearFilters')}</Button>}
+          </div>
+        </div>
+      )}
+      {favoritePlugins.length > 0 && (
+        <section className={secondary.collectionSection}>
+          <h3 className={secondary.sectionTitle}>{t('favoritesPluginsSection').replace('{0}', String(favoritePlugins.length))}</h3>
+          <CatalogGrid items={favoritePagePlugins} render={plugin => discoverCard(plugin)} />
+          {surface === 'plugins'
+            ? <LoadMore more={favoritePluginMore.more} onLoad={favoritePluginMore.loadMore} t={t} />
+            : favoritePluginPagination.totalPages > 1 && (
+              <Pager
+                currentPage={favoritePluginPagination.currentPage}
+                totalPages={favoritePluginPagination.totalPages}
+                pageSize={favoritePluginPagination.pageSize}
+                onGoToPage={favoritePluginPagination.goToPage}
+                onChangePageSize={favoritePluginPagination.changePageSize}
+                t={t}
+              />
+            )}
+        </section>
+      )}
+      {favoriteThemes.length > 0 && (
+        <section className={secondary.collectionSection}>
+          <h3 className={secondary.sectionTitle}>{t('favoritesThemesSection').replace('{0}', String(favoriteThemes.length))}</h3>
+          <div className={`${css.themeGallery} ${secondary.gallery}`}>
+            {favoritePageThemes.map(themePluginCard)}
+          </div>
+          {surface === 'plugins'
+            ? <LoadMore more={favoriteThemeMore.more} onLoad={favoriteThemeMore.loadMore} t={t} />
+            : favoriteThemePagination.totalPages > 1 && (
+              <Pager
+                currentPage={favoriteThemePagination.currentPage}
+                totalPages={favoriteThemePagination.totalPages}
+                pageSize={favoriteThemePagination.pageSize}
+                onGoToPage={favoriteThemePagination.goToPage}
+                onChangePageSize={favoriteThemePagination.changePageSize}
+                t={t}
+              />
+            )}
+        </section>
+      )}
+      {favoriteStale.length > 0 && (
+        <details className={`${secondary.disclosure} ${secondary.stale}`}>
+          <summary>{t('favoritesStaleNote').replace('{0}', String(favoriteStale.length))}</summary>
+          <div className={secondary.disclosureBody}>{renderStaleFavorites()}</div>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -564,16 +527,16 @@ type ThemesTabCtx = { props: MarketSectionProps } & CatalogStatusCtx
 
 export function ThemesTab({ c }: { c: ThemesTabCtx }) {
   const {
-    anyThemePlugins, bodyRef, data, qThemes, resetThemeSearch, setQThemes, setThemeSortDir,
+    anyThemePlugins, bodyRef, data, loadError, qThemes, resetThemeSearch, setQThemes, setThemeSortDir,
     setThemeSortField, setThemeTimeRange, setThemesFullscreen, surface, t, themeCard, themeMore,
     themePagePlugins, themePagination, themePluginCard, themePlugins, themePluginsAll,
     themeSearchReset, themeSnap, themeSortDir, themeSortField, themeTimeRange, themesFullscreen,
   } = c
   return (
     <>
-      <div className={css.themeToolbar}>
+      <div className={secondary.toolbar}>
         <SearchInput key="themes" resetToken={themeSearchReset} className={css.themeSearch} placeholder={t('searchPh')} value={qThemes} onCommit={setQThemes} t={t} />
-        <div className={css.themeToolbarActions}>
+        <div className={secondary.toolbarActions}>
           <FilterMenu
             sortField={themeSortField}
             sortDir={themeSortDir}
@@ -583,34 +546,30 @@ export function ThemesTab({ c }: { c: ThemesTabCtx }) {
             onTimeRange={setThemeTimeRange}
             t={t}
           />
-          <Tooltip label={themesFullscreen ? t('themeExitFullscreen') : t('themeFullscreen')} side="top">
-            <Button
-              variant="outline"
-              size="sm"
-              className={css.themeFullscreenBtn}
-              icon={<IconFullscreenOutline16 size={16} />}
-              aria-label={themesFullscreen ? t('themeExitFullscreen') : t('themeFullscreen')}
-              aria-pressed={themesFullscreen}
-              onClick={() => setThemesFullscreen(value => !value)}
-            />
-          </Tooltip>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<IconFullscreenOutline16 size={16} />}
+            aria-pressed={themesFullscreen}
+            onClick={() => setThemesFullscreen(value => !value)}
+          >{themesFullscreen ? t('themeExitFullscreen') : t('themeFullscreen')}</Button>
         </div>
       </div>
       {/* Light/dark/system live in the official Appearance setting; this
         tab only shows what that setting can't: registered third-party
         palettes (none in the wild yet) and installable theme plugins. */}
       {(() => {
-        const extra = themeSnap!.themes.filter(def => def.id !== 'light' && def.id !== 'dark')
+        const extra = themeSnap?.themes.filter(def => def.id !== 'light' && def.id !== 'dark') ?? []
         return extra.length > 0 && (
           <div className={`${css.grid} ${css.themesGrid}`}>
             {extra.map(def => themeCard(def.id, def.id, themeSwatch(def)))}
           </div>
         )
       })()}
-      {data === null
+      {loadError !== null || data === null
         ? <CatalogStatus c={c} />
         : anyThemePlugins.length === 0
-          ? <div className={css.empty}>{t('themeEmpty')}</div>
+          ? <div className={secondary.emptyState}>{t('themeEmpty')}</div>
           : themePlugins.length === 0
             ? <EmptyResults message={themePluginsAll.length > 0 ? 'blockedFilteredEmpty' : 'empty'} t={t}
                 onClear={qThemes !== '' || themeTimeRange !== 'all' ? () => {
@@ -624,7 +583,7 @@ export function ThemesTab({ c }: { c: ThemesTabCtx }) {
                   <div className={css.themeResultBar}>
                     <span>{t('themeResultCount').replace('{0}', String(themePlugins.length))}</span>
                   </div>
-                  <div className={css.themeGallery}>
+                  <div className={`${css.themeGallery} ${secondary.gallery}`}>
                     {themePagePlugins.map(themePluginCard)}
                   </div>
                   {surface === 'plugins'
@@ -646,34 +605,27 @@ export function ThemesTab({ c }: { c: ThemesTabCtx }) {
 }
 
 
-type BlockedTabCtx = { props: MarketSectionProps } & CatalogStatusCtx
-  & Pick<MarketStateCtx, 'blockedNames' | 'data'>
-  & Pick<MarketInstallCtx, 'blockedMissing' | 'blockedPlugins'>
+type BlockedTabCtx = Pick<MarketStateCtx, 'blockedNames' | 't'>
   & Pick<MarketOperationsCtx, 'toggleBlock'>
-  & Pick<MarketRenderCtx, 'pluginCard'>
 
 export function BlockedTab({ c }: { c: BlockedTabCtx }) {
-  const { blockedMissing, blockedNames, blockedPlugins, data, pluginCard, t, toggleBlock } = c
+  const { blockedNames, t, toggleBlock } = c
+  if (blockedNames.length === 0) return <div className={secondary.emptyState}>{t('blockedEmpty')}</div>
+
+  // Use the persisted identities, not the catalog matches: an alias might
+  // match more than one card, and neither a missing catalog nor a renamed
+  // repository should prevent someone from removing a block.
   return (
-    data === null
-      ? <CatalogStatus c={c} />
-      : blockedNames.length === 0
-        ? <div className={css.empty}>{t('blockedEmpty')}</div>
-        : (
-            <>
-              <div className={css.blockedTabHint}>{t('blockedTabHint')}</div>
-              {blockedPlugins.length > 0 && <Masonry items={blockedPlugins} render={plugin => pluginCard(plugin)} />}
-              {blockedMissing.length > 0 && (
-                <div className={css.blockedMissing}>
-                  {blockedMissing.map(name => (
-                    <div key={name} className={css.blockedBarRow}>
-                      <span className={css.blockedBarName} title={name}>{name}</span>
-                      <button type="button" className={css.blockedBarUndo} onClick={() => toggleBlock(name)}>{t('blockRemove')}</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )
+    <>
+      <p className={secondary.listHint}>{t('blockedTabHint')}</p>
+      <ul className={secondary.blockedList}>
+        {blockedNames.map(name => (
+          <li key={name} className={secondary.blockedItem}>
+            <span>{name}</span>
+            <Button variant="outline" size="sm" aria-label={`${t('blockRemove')} ${name}`} onClick={() => toggleBlock(name)}>{t('blockRemove')}</Button>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

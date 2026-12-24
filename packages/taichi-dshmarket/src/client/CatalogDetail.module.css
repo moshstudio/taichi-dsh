@@ -1,0 +1,22 @@
+.body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.identity, .metadata {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.owner { font-weight: 600; }
+.description { margin: 0; line-height: 1.55; white-space: pre-line; }
+.facts { border-block-start: 1px solid var(--dsw-alias-border-l2); }
+.facts > summary { padding-block: 10px; cursor: pointer; font-size: 13px; font-weight: 550; }
+.facts > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.metadata { padding-block: 4px 8px; }
+.command { display: grid; gap: 5px; justify-items: start; font-size: 12px; }
+.command code { white-space: pre-wrap; overflow-wrap: anywhere; }

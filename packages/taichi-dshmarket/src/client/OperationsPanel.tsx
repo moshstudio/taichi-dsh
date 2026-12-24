@@ -19,6 +19,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './Market.module.css'
+import p0b from './MarketP0B.module.css'
 import { localizeBilingual, type Translate } from './market-data.ts'
 import type { ConflictGroup, OperationRecord } from './operations.ts'
 import { bucketOf, isSettled, needsUser, queuePosition, sortForPanel, summarize } from './operations.ts'
@@ -330,10 +331,10 @@ export function OperationsPanel(props: OperationsPanelProps) {
       <button
         type="button"
         className={quiet
-          ? `${css.opEntry} ${css.opEntryQuiet}`
+          ? `${css.opEntry} ${css.opEntryQuiet} ${p0b.opEntry}`
           : attention
-            ? `${css.opEntry} ${css.opEntryAlert}`
-            : css.opEntry}
+            ? `${css.opEntry} ${css.opEntryAlert} ${p0b.opEntryAlert}`
+            : `${css.opEntry} ${p0b.opEntry}`}
         aria-expanded={open}
         onClick={() => setOpen(quiet ? true : !open)}
       >

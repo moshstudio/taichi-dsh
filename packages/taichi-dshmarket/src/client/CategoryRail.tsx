@@ -117,8 +117,8 @@ export function CategoryRail({
   if (mode === 'chips') {
     return (
       <div ref={chipsRef} className={chipsFade ? `${css.categoryChips} ${css.categoryChipsFade}` : css.categoryChips}>
-        {item('all', t('all'), data.count, css.chipItem)}
         {recommended}
+        {item('all', t('all'), data.count, css.chipItem)}
         {categories.map(id => item(id, categoryLabel(data.categories, id, lang), counts.get(id) ?? 0, css.chipItem))}
       </div>
     )
@@ -131,8 +131,8 @@ export function CategoryRail({
         className={css.categoryRailScroll}
         style={railMaxHeight === null ? undefined : { maxHeight: railMaxHeight }}
       >
-        {item('all', t('all'), data.count, css.railItem)}
         {recommended}
+        {item('all', t('all'), data.count, css.railItem)}
         {categories.map(id => item(id, categoryLabel(data.categories, id, lang), counts.get(id) ?? 0, css.railItem))}
       </div>
     </nav>
@@ -140,20 +140,15 @@ export function CategoryRail({
 }
 
 export function ActiveFilters({
-  query, category, categoryLabelText, timeRange, timeLabel, sortField, sortDir, sortLabel,
-  compatible, onClearQuery, onClearCategory, onClearTime, onClearSort, onClearCompat, onClearAll, t,
+  timeRange, timeLabel, sortField, sortDir, sortLabel,
+  compatible, onClearTime, onClearSort, onClearCompat, onClearAll, t,
 }: {
-  query: string
-  category: string
-  categoryLabelText: string
   timeRange: string
   timeLabel: string
   sortField: string
   sortDir: string
   sortLabel: string
   compatible: boolean
-  onClearQuery: () => void
-  onClearCategory: () => void
   onClearTime: () => void
   onClearSort: () => void
   onClearCompat: () => void
@@ -161,8 +156,6 @@ export function ActiveFilters({
   t: Translate
 }) {
   const chips: Array<{ id: string; label: string; clear: () => void }> = []
-  if (query.trim() !== '') chips.push({ id: 'query', label: query.trim(), clear: onClearQuery })
-  if (category !== 'all') chips.push({ id: 'category', label: categoryLabelText, clear: onClearCategory })
   if (timeRange !== 'all') chips.push({ id: 'time', label: timeLabel, clear: onClearTime })
   if (!(sortField === 'downloads' && sortDir === 'desc')) chips.push({ id: 'sort', label: sortLabel, clear: onClearSort })
   if (compatible) chips.push({ id: 'compat', label: t('filterCompat'), clear: onClearCompat })

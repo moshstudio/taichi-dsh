@@ -38,6 +38,7 @@ import type { ReactElement } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { IconChevronDownOutline14, IconLoadingOutline16 } from './icons.ts'
 import css from './Market.module.css'
+import secondary from './MarketSecondary.module.css'
 import { api, applyGithubRouting, marketHeldVersionText, profileBlockedText } from './market-data.ts'
 import type { MarketLocaleStore, MarketStatus, Translate, UpdateStatus } from './market-data.ts'
 import { useUpdateNotifications, refreshUpdateNotifications } from './update-notifications.ts'
@@ -423,11 +424,29 @@ export function SettingsCard({ t, locale, onRemoved, sidebar, entries }: Setting
   /** Re-ask what this channel offers; the previous answer was for another one. */
   const refreshUpdate = useCallback(async (): Promise<void> => {
     const response = await fetch(api('/taichi-dsh-market/updates') + '?force=1', { cache: 'no-store' })
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`.trim())
     const body = (await response.json()) as { updates?: Record<string, RawUpdate> }
     const own = body.updates?.['taichi-dshmarket']
     setUpdate(own === undefined ? null : readUpdate(own))
     void refreshUpdateNotifications()
   }, [])
+
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const checkingUpdateRef = useRef(false)
+  const checkForUpdate = async () => {
+    if (checkingUpdateRef.current) return
+    checkingUpdateRef.current = true
+    setCheckingUpdate(true)
+    setError(null)
+    try {
+      await refreshUpdate()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      checkingUpdateRef.current = false
+      setCheckingUpdate(false)
+    }
+  }
 
   /**
    * Select a channel — and show the one the SERVER accepted.
@@ -681,6 +700,9 @@ export function SettingsCard({ t, locale, onRemoved, sidebar, entries }: Setting
       )
     : null
 
+  const group = (label: string, ...children: Array<ReactElement | null>): ReactElement =>
+    h('details', { className: secondary.settingsGroup }, h('summary', null, t(label)), ...children)
+
   const offeredVersion = update?.eligibleVersion ?? update?.latest ?? null
   const held = update?.heldUpdate
   const heldVersionText = held != null && typeof held.latest === 'string' && held.latest !== ''
@@ -694,11 +716,12 @@ export function SettingsCard({ t, locale, onRemoved, sidebar, entries }: Setting
   const body = phase === 'removed'
     ? row(t('setSelfRemoved'), t('setSelfRemovedHint'), null)
     : h(Fragment, null,
-        advanced,
-        // Where the same catalog is reachable on a host that reads market
-        // indexes (dsh 0.2.1+): a statement, not an action — the address is
-        // the whole thing the user needs, and it stays selectable here.
-        row(t('setIndexSource'), t('setIndexSourceHint'), null),
+        status?.selfManaged === true ? row(
+          t('updateChecksTitle'),
+          '',
+          h(Button, { variant: 'outline', size: 'sm', disabled: busy || checkingUpdate, onClick: () => { void checkForUpdate() } },
+            t(checkingUpdate ? 'updateChecksChecking' : 'updateChecksNow')),
+        ) : null,
         status?.selfManaged === true ? row(
           // An older offer is not an update, and calling it one would have
           // the user click "更新" to go backwards. It IS what picking an
@@ -754,23 +777,6 @@ export function SettingsCard({ t, locale, onRemoved, sidebar, entries }: Setting
               ),
             )
           : null,
-        status?.selfManaged === true ? row(t('setChannel'), t(CHANNEL_HINT[status.channel]),
-          h('div', { className: css.setSeg },
-            // Drawn from what the SERVER says is available, so the control
-            // can never offer a channel the route would refuse.
-            (status?.channels ?? ['stable', 'beta']).map(id => h('button', {
-              key: id,
-              type: 'button',
-              className: status?.channel === id ? `${css.setSegBtn} ${css.setSegOn}` : css.setSegBtn,
-              disabled: busy || status === null,
-              // The dev option says what it is on hover rather than being
-              // hidden behind a switch. A label a user can read beats a gate
-              // plus the machinery that maintains it, and the row's own hint
-              // repeats it in full once the channel is selected.
-              title: id === 'dev' ? t('setChannelDevHint') : undefined,
-              onClick: () => { onChannel(id) },
-            }, t(CHANNEL_LABEL[id]))),
-          )) : null,
         // Getting plugins at all is the market's job; the channel above is
         // which build of the market itself arrives.
         row(
@@ -789,138 +795,170 @@ export function SettingsCard({ t, locale, onRemoved, sidebar, entries }: Setting
               onClick: () => { onRegion(id) },
             }, t(id === 'auto' ? 'setRegionAuto' : REGION_LABEL[id]))),
           )),
-        status?.anonymousCount !== null && status?.anonymousCount !== undefined ? row(
-          t('setCount'),
-          t('setCountHint'),
-          h('div', { className: css.setSeg },
-            ([true, false] as const).map(value => h('button', {
-              key: String(value),
-              type: 'button',
-              className: status.anonymousCount === value ? `${css.setSegBtn} ${css.setSegOn}` : css.setSegBtn,
-              disabled: busy,
-              'aria-pressed': status.anonymousCount === value,
-              onClick: () => { if (status.anonymousCount !== value) onCount(value) },
-            }, t(value ? 'setCountOn' : 'setCountOff'))),
-          )) : null,
-        row(
-          t('setGithubProxy'),
-          status?.githubProxyManaged === true
-            ? t('setGithubProxyManagedHint')
-            : status?.githubProxyCustom !== null && status?.githubProxyCustom !== undefined
-              ? t('setGithubProxyCustomHint')
-              : t('setGithubProxyAutoHint'),
-          status?.githubProxyManaged === true
-            ? null
-            : status?.githubProxyCustom !== null && status?.githubProxyCustom !== undefined
-              ? h('div', { className: css.setInlineActions },
-                  h(Button, {
-                    variant: 'outline', size: 'sm', disabled: proxySaving,
-                    onClick: () => { setProxyDraft(status.githubProxyCustom ?? ''); setProxyEditing(true) },
-                  }, t('setGithubProxyEdit')),
+        advanced,
+        status?.selfManaged === true ? group('setChannel',
+          status?.selfManaged === true ? row(t('setChannel'), t(CHANNEL_HINT[status.channel]),
+            h('div', { className: css.setSeg },
+              // Drawn from what the SERVER says is available, so the control
+              // can never offer a channel the route would refuse.
+              (status?.channels ?? ['stable', 'beta']).map(id => h('button', {
+                key: id,
+                type: 'button',
+                className: status?.channel === id ? `${css.setSegBtn} ${css.setSegOn}` : css.setSegBtn,
+                disabled: busy || status === null,
+                // The dev option says what it is on hover rather than being
+                // hidden behind a switch. A label a user can read beats a gate
+                // plus the machinery that maintains it, and the row's own hint
+                // repeats it in full once the channel is selected.
+                title: id === 'dev' ? t('setChannelDevHint') : undefined,
+                onClick: () => { onChannel(id) },
+              }, t(CHANNEL_LABEL[id]))),
+            )) : null,
+        ) : null,
+        group('setGithubProxy',
+          row(
+            t('setGithubProxy'),
+            status?.githubProxyManaged === true
+              ? t('setGithubProxyManagedHint')
+              : status?.githubProxyCustom !== null && status?.githubProxyCustom !== undefined
+                ? t('setGithubProxyCustomHint')
+                : t('setGithubProxyAutoHint'),
+            status?.githubProxyManaged === true
+              ? null
+              : status?.githubProxyCustom !== null && status?.githubProxyCustom !== undefined
+                ? h('div', { className: css.setInlineActions },
+                    h(Button, {
+                      variant: 'outline', size: 'sm', disabled: proxySaving,
+                      onClick: () => { setProxyDraft(status.githubProxyCustom ?? ''); setProxyEditing(true) },
+                    }, t('setGithubProxyEdit')),
+                    h(Button, {
+                      variant: 'ghost', size: 'sm', disabled: proxySaving,
+                      onClick: () => { onGithubProxy(null) },
+                    }, t('setGithubProxyAuto')),
+                  )
+                : h(Button, {
+                    variant: 'outline', size: 'sm', disabled: status === null || proxySaving,
+                    onClick: () => { setProxyDraft(''); setProxyEditing(true) },
+                  }, t('setGithubProxyCustom')),
+          ),
+          proxyEditing && status?.githubProxyManaged !== true
+            ? h('div', { className: css.setProxyEditor },
+                h('label', { className: css.setProxyLabel },
+                  t('setGithubProxyInput'),
+                  h('input', {
+                    className: css.setProxyInput,
+                    type: 'url',
+                    value: proxyDraft,
+                    placeholder: 'https://mirror.example',
+                    'aria-label': t('setGithubProxyInput'),
+                    disabled: proxySaving,
+                    onChange: (event: { currentTarget: { value: string } }) => { setProxyDraft(event.currentTarget.value) },
+                  }),
+                ),
+                h('div', { className: css.setInlineActions },
                   h(Button, {
                     variant: 'ghost', size: 'sm', disabled: proxySaving,
-                    onClick: () => { onGithubProxy(null) },
-                  }, t('setGithubProxyAuto')),
-                )
-              : h(Button, {
-                  variant: 'outline', size: 'sm', disabled: status === null || proxySaving,
-                  onClick: () => { setProxyDraft(''); setProxyEditing(true) },
-                }, t('setGithubProxyCustom')),
+                    onClick: () => { setProxyEditing(false) },
+                  }, t('setSelfCancel')),
+                  h(Button, {
+                    variant: 'primary', size: 'sm', disabled: proxySaving || proxyDraft.trim() === '',
+                    onClick: () => { onGithubProxy(proxyDraft) },
+                  }, t('setGithubProxySave')),
+                ),
+              )
+            : null,
         ),
-        proxyEditing && status?.githubProxyManaged !== true
-          ? h('div', { className: css.setProxyEditor },
-              h('label', { className: css.setProxyLabel },
-                t('setGithubProxyInput'),
-                h('input', {
-                  className: css.setProxyInput,
-                  type: 'url',
-                  value: proxyDraft,
-                  placeholder: 'https://mirror.example',
-                  'aria-label': t('setGithubProxyInput'),
-                  disabled: proxySaving,
-                  onChange: (event: { currentTarget: { value: string } }) => { setProxyDraft(event.currentTarget.value) },
-                }),
-              ),
-              h('div', { className: css.setInlineActions },
-                h(Button, {
-                  variant: 'ghost', size: 'sm', disabled: proxySaving,
-                  onClick: () => { setProxyEditing(false) },
-                }, t('setSelfCancel')),
-                h(Button, {
-                  variant: 'primary', size: 'sm', disabled: proxySaving || proxyDraft.trim() === '',
-                  onClick: () => { onGithubProxy(proxyDraft) },
-                }, t('setGithubProxySave')),
-              ),
-            )
-          : null,
-        // Build environment (#336): the one place an unshelled host pins
-        // CC/CXX for plugin builds. Full-width block, because the editor is
-        // a list — a cramped column would teach a one-line-per-row format
-        // nobody can read.
-        h('div', { className: css.setConfirm },
-          h('div', { className: css.setLabel }, t('setBuildEnv')),
-          h('div', { className: css.setHint }, t('setBuildEnvHint')),
-          h('textarea', {
-            className: css.envEditor,
-            rows: 3,
-            spellCheck: false,
-            'aria-label': t('setBuildEnv'),
-            value: envText,
-            disabled: busy || status === null,
-            placeholder: 'CC=/usr/bin/gcc-11\nCXX=/usr/bin/g++-11',
-            onChange: (event: { target: { value: string } }) => { setEnvText(event.target.value) },
-          }),
-          h('div', { className: css.setActions },
-            h(Button, {
-              variant: 'primary',
-              size: 'sm',
+        group('setBuildEnv',
+          // Build environment (#336): the one place an unshelled host pins
+          // CC/CXX for plugin builds. Full-width block, because the editor is
+          // a list — a cramped column would teach a one-line-per-row format
+          // nobody can read.
+          h('div', { className: css.setConfirm },
+            h('div', { className: css.setLabel }, t('setBuildEnv')),
+            h('div', { className: css.setHint }, t('setBuildEnvHint')),
+            h('textarea', {
+              className: css.envEditor,
+              rows: 3,
+              spellCheck: false,
+              'aria-label': t('setBuildEnv'),
+              value: envText,
               disabled: busy || status === null,
-              onClick: () => { void onSaveEnv() },
-            }, t('setBuildEnvSave'))),
-        ),
-        status?.selfManaged === true ? row(t('setSelfRemove'),
-          status.selfUninstallReachable ? t('setSelfRemoveHint') : t('setSelfRemoveRemote'),
-          status.selfUninstallReachable && phase !== 'confirming' && !busy
-            ? h(Button, {
-                variant: 'outline',
+              placeholder: 'CC=/usr/bin/gcc-11\nCXX=/usr/bin/g++-11',
+              onChange: (event: { target: { value: string } }) => { setEnvText(event.target.value) },
+            }),
+            h('div', { className: css.setActions },
+              h(Button, {
+                variant: 'primary',
                 size: 'sm',
-                className: css.setDanger,
+                disabled: busy || status === null,
+                onClick: () => { void onSaveEnv() },
+              }, t('setBuildEnvSave'))),
+          ),
+        ),
+        group('setIndexSource',
+          // Where the same catalog is reachable on a host that reads market
+          // indexes (dsh 0.2.1+): a statement, not an action — the address is
+          // the whole thing the user needs, and it stays selectable here.
+          row(t('setIndexSource'), t('setIndexSourceHint'), null),
+          status?.anonymousCount !== null && status?.anonymousCount !== undefined ? row(
+            t('setCount'),
+            t('setCountHint'),
+            h('div', { className: css.setSeg },
+              ([true, false] as const).map(value => h('button', {
+                key: String(value),
+                type: 'button',
+                className: status.anonymousCount === value ? `${css.setSegBtn} ${css.setSegOn}` : css.setSegBtn,
                 disabled: busy,
-                onClick: () => { setPhase('confirming') },
-              }, t('setSelfRemove'))
-            : null) : null,
-        status?.selfManaged === true && status.selfUninstallReachable && (phase === 'confirming' || busy)
-          ? h('div', { className: css.setConfirm },
-              h('div', { className: css.setHint }, t('setSelfConfirm')),
-              h('label', { className: css.setCheck },
-                h('input', { type: 'checkbox', checked: purge, onChange: () => { setPurge(!purge) } }),
-                h('span', null, t('setSelfPurge')),
-              ),
-              // States the consequence of the CURRENT choice, both ways. The
-              // default keeps things, and what "keeping" costs — plugins the
-              // market switched off stay off, with the UI that could switch
-              // them back on about to disappear — is the part a user cannot
-              // work out on their own.
-              h('div', { className: css.setHint }, purge ? t('setSelfPurgeOn') : t('setSelfPurgeOff')),
-              h('div', { className: css.setActions },
-                busy
-                  ? null
-                  : h(Button, {
-                      variant: 'ghost',
-                      size: 'sm',
-                      onClick: () => { setPhase('idle'); setPurge(false) },
-                    }, t('setSelfCancel')),
-                h(Button, {
-                  variant: 'primary',
+                'aria-pressed': status.anonymousCount === value,
+                onClick: () => { if (status.anonymousCount !== value) onCount(value) },
+              }, t(value ? 'setCountOn' : 'setCountOff'))),
+            )) : null,
+        ),
+        status?.selfManaged === true ? group('setSelfRemove',
+          status?.selfManaged === true ? row(t('setSelfRemove'),
+            status.selfUninstallReachable ? t('setSelfRemoveHint') : t('setSelfRemoveRemote'),
+            status.selfUninstallReachable && phase !== 'confirming' && !busy
+              ? h(Button, {
+                  variant: 'outline',
                   size: 'sm',
                   className: css.setDanger,
                   disabled: busy,
-                  icon: busy ? h('span', { className: css.spin }, h(IconLoadingOutline16, { size: 16 })) : undefined,
-                  onClick: onRemove,
-                }, busy ? t('setSelfWorking') : t('setSelfRemoveConfirm')),
-              ),
-            )
-          : null,
+                  onClick: () => { setPhase('confirming') },
+                }, t('setSelfRemove'))
+              : null) : null,
+          status?.selfManaged === true && status.selfUninstallReachable && (phase === 'confirming' || busy)
+            ? h('div', { className: css.setConfirm },
+                h('div', { className: css.setHint }, t('setSelfConfirm')),
+                h('label', { className: css.setCheck },
+                  h('input', { type: 'checkbox', checked: purge, onChange: () => { setPurge(!purge) } }),
+                  h('span', null, t('setSelfPurge')),
+                ),
+                // States the consequence of the CURRENT choice, both ways. The
+                // default keeps things, and what "keeping" costs — plugins the
+                // market switched off stay off, with the UI that could switch
+                // them back on about to disappear — is the part a user cannot
+                // work out on their own.
+                h('div', { className: css.setHint }, purge ? t('setSelfPurgeOn') : t('setSelfPurgeOff')),
+                h('div', { className: css.setActions },
+                  busy
+                    ? null
+                    : h(Button, {
+                        variant: 'ghost',
+                        size: 'sm',
+                        onClick: () => { setPhase('idle'); setPurge(false) },
+                      }, t('setSelfCancel')),
+                  h(Button, {
+                    variant: 'primary',
+                    size: 'sm',
+                    className: css.setDanger,
+                    disabled: busy,
+                    icon: busy ? h('span', { className: css.spin }, h(IconLoadingOutline16, { size: 16 })) : undefined,
+                    onClick: onRemove,
+                  }, busy ? t('setSelfWorking') : t('setSelfRemoveConfirm')),
+                ),
+              )
+            : null,
+        ) : null,
         error !== null ? h('div', { className: css.err }, error) : null,
         // The one place the market can be forced past pnpm's fresh-release
         // wait. Shown only after that specific refusal, never as a default:

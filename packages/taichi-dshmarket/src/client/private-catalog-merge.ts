@@ -1,4 +1,5 @@
-import type { Registry, RegistryPlugin } from '../registry.ts'
+import type { RegistryPlugin } from '../registry.ts'
+import type { Registry } from './market-data.ts'
 
 /** 与 private-catalog-sign 中载荷形状兼容；本模块不导入验签逻辑以免打入 node:crypto。 */
 export interface SignedPluginPayload {

@@ -7,7 +7,7 @@
  * The last set is kept on this device so reopening the market shows it again
  * without asking the model.
  */
-import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './Market.module.css'
 import { api, type RegistryPlugin } from './market-data.ts'
@@ -54,16 +54,21 @@ export function AiRecommend({ t, lang, plugins, renderCard }: {
   })
   const [setupFailed, setSetupFailed] = useState(false)
   const seq = useRef(0)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => { seq.current += 1; pending.current?.abort() }, [])
 
   const byUrl = useMemo(() => new Map(plugins.map(plugin => [plugin.url, plugin])), [plugins])
   const namesOf = useCallback((picks: readonly SavedAiPick[]) => picks.flatMap(pick => byUrl.get(pick.url)?.name ?? []), [byUrl])
 
   const run = useCallback((exclude: string[], previous: SavedAiRecommend) => {
+    if (pending.current !== null) return
+    const request = new AbortController()
+    pending.current = request
     const mine = ++seq.current
     setSetupFailed(false)
     setState({ picks: previous.picks, intro: previous.intro, phase: 'running' })
     fetch(api('/taichi-dsh-market/ai-recommend'), {
-      method: 'POST',
+      method: 'POST', signal: request.signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ exclude, lang }),
     })
@@ -82,10 +87,12 @@ export function AiRecommend({ t, lang, plugins, renderCard }: {
       .catch((error: unknown) => {
         if (mine === seq.current) setState({ phase: 'error', code: 'model-failed', message: error instanceof Error ? error.message : String(error) })
       })
+      .finally(() => { if (pending.current === request) pending.current = null })
   }, [lang])
 
   const close = useCallback(() => {
     seq.current += 1
+    pending.current?.abort(); pending.current = null
     save(null)
     setState({ phase: 'idle' })
   }, [])
@@ -117,7 +124,7 @@ export function AiRecommend({ t, lang, plugins, renderCard }: {
   return (
     <section className={css.recBlock} aria-labelledby="taichi-dshm-ai-recommend" data-taichi-dshm-ai-recommend={state.phase}>
       <div className={css.recHead}>
-        <h3 id="taichi-dshm-ai-recommend" className={css.favoritesSectionHead}>{t('recTitle')}</h3>
+        <h3 id="taichi-dshm-ai-recommend" className={css.favoritesSectionHead}>{t('aiSuggestions')}</h3>
         <span className={css.recActions}>
           {state.phase === 'done' && <Button variant="ghost" size="sm" className={css.recentHide} onClick={() => run(namesOf(state.picks), state)}>{t('recMore')}</Button>}
           <Button variant="ghost" size="sm" className={css.recentHide} onClick={close}>{t('recClose')}</Button>

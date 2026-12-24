@@ -25,7 +25,9 @@ import { recordForUrl, type OperationRecord } from './operations.ts'
 import { hasCardUrgent } from './capability-flags.ts'
 import { installedProblemRank, installedQueryHits, installedStatusKind } from './installed-status.ts'
 import { isLocalDev, isPluginUpdatable } from './market-helpers.ts'
-import { addedAgoLabel, primaryCategoryId } from './discover-teasers.ts'
+import { addedAgoLabel } from './discover-teasers.ts'
+import store from './DiscoverStore.module.css'
+import { catalogInstallState } from './catalog-install-state.ts'
 import { downloadStatistic, downloadStatsText } from './download-stats.ts'
 import { hostRequirementChip, phaseLabel } from './MarketStatusParts.tsx'
 import {
@@ -62,7 +64,7 @@ type MarketRenderIn = { props: MarketSectionProps }
     'progressLine' | 'progressPct' | 'progressPhase' | 'qInstalled' | 'records' | 'refreshNames' |
     'removedCount' | 'removingName' | 'repoHints' | 'repoIdentities' | 'restartNames' |
     'restartNoticeDismissed' | 'setAddPanel' | 'setCapsOpen' | 'setCatsStuck' | 'setCommentsFor' |
-    'openOperations' | 'pendingBackup' | 'pendingDependencies' | 'pluginMenuUrl' | 'progressCurrent' | 'progressDone' |
+    'setConfirming' | 'setDeletingGroup' | 'setGroupMenuFor' | 'setInstallError' |
     'setInstalledMenuName' | 'setPluginMenuUrl' | 'setRemoveConfirm' | 'setRenamingGroup' |
     'setStuckExpanded' | 'setTab' | 'setThemePanel' | 'setThemePick' | 'setVisibleCats' | 'skins' |
     'stuckExpanded' | 'surface' | 't' | 'tab' | 'themeSnap' | 'toggleRestart' | 'togglingName' |
@@ -600,16 +602,14 @@ export function useMarketRender(c: MarketRenderIn) {
   const installAction = (p: RegistryPlugin, tone: 'store' | 'quiet' = 'quiet') => {
     const done = doneUrlSet.has(p.url) || hotUrlSet.has(p.url)
     const already = isInstalled(p, catalogInstalled, repoIdentities, data?.plugins, repoHints)
-    const busy = busyUrl === p.url
     const record = recordByUrl.get(p.url) ?? null
-    const blocked = record !== null && (record.state === 'input' || record.state === 'failed')
-    const queued = record !== null && record.state === 'queued'
+    const state = catalogInstallState(done || already, p.url, busyUrl, envReady, record)
+    const queued = state === 'tasks' && record?.state === 'queued'
+    const blocked = state === 'tasks' && !queued
     const store = tone === 'store'
-    return done
-      ? <span className={css.okState}>{t('installedBadge')}</span>
-      : already
-        ? <span className={css.okState}>{t('alreadyInstalled')}</span>
-        : busy
+    return state === 'installed'
+        ? <span className={css.okState}>{t(done ? 'installedBadge' : 'alreadyInstalled')}</span>
+        : state === 'running'
           ? <Button variant={store ? 'primary' : 'outline'} size="sm" className={store ? css.storeInstall : css.installBtn} disabled>{t('installing')}</Button>
           : queued
             ? (
@@ -635,7 +635,7 @@ export function useMarketRender(c: MarketRenderIn) {
                     variant={store ? 'primary' : 'outline'}
                     size="sm"
                     className={store ? css.storeInstall : css.installBtn}
-                    disabled={busyUrl !== null || !envReady}
+                    disabled={state !== 'available'}
                     onClick={() => { const hit = data?.plugins.find(entry => entry.url === p.url); if (hit !== undefined) setConfirming(hit) }}
                   >{t('install')}</Button>
                 )
@@ -791,78 +791,28 @@ export function useMarketRender(c: MarketRenderIn) {
     )
   }
 
-  /**
-   * Discover catalog card. The name and the empty area open the detail page.
-   * Version, downloads and category share one subtitle line beside the icon.
-   */
-  const discoverCard = (p: RegistryPlugin, reason?: string, menuKey = p.url) => {
+  const discoverCard = (p: RegistryPlugin, reason?: string, menuKey = p.url, compact = false) => {
+    const title = pluginName(p.name, p.npm)
     const desc = reason || p.description?.[lang] || p.description?.en || ''
     const busy = busyUrl === p.url
-    const record = recordByUrl.get(p.url) ?? null
-    const blocked = record !== null && (record.state === 'input' || record.state === 'failed')
-    const compatibilityKey = hostCompatibilityKey(p)
-    const compatibility = compatibilityKey === null ? undefined : hostCompatibility[compatibilityKey]
-    const hostChip = hostRequirementChip(compatibility, compatibilityKey, t)
-    const categoryId = primaryCategoryId(p)
-    const category = categoryId === null || data === null ? '' : categoryLabel(data.categories, categoryId, lang)
-    const title = pluginName(p.name, p.npm)
-    const installedAlready = isInstalled(p, catalogInstalled, repoIdentities, data?.plugins, repoHints)
-    const urgent = hasCardUrgent(p)
+    const key = hostCompatibilityKey(p)
+    const chip = hostRequirementChip(key === null ? undefined : hostCompatibility[key], key, t)
     return (
-      <div
-        key={p.url}
-        className={blocked ? `${css.card} ${css.discoverCard} ${css.cardBlocked}` : `${css.card} ${css.discoverCard}`}
-        onClick={event => {
-          const target = event.target
-          if (!(target instanceof Element) || target.closest('button, a')) return
-          setConfirming(p)
-        }}
-      >
-        <div className={css.discoverBody}>
-          <PluginMark name={title} icon={p.icon} className={css.discoverMark} />
-          <div className={css.discoverRead}>
-            <div className={css.storeTitleRow}>
-              <div className={`${css.nm} ${css.nmRow}`}>
-                <button type="button" className={css.nmButton} title={p.name} onClick={() => setConfirming(p)}>
-                  {title}
-                </button>
-              </div>
-              {installAction(p, 'store')}
-            </div>
-            <div className={css.storeMetaRow}>
-              <div className={css.discoverMeta}>
-                <CardStats plugin={p} t={t} versionTip={catalogVersionTip} lead={false} />
-                {category !== '' && <span className={css.discoverCat}>{category}</span>}
-                {p.deprecated === true && <span className={css.depBadge}>{t('deprecatedBadge')}</span>}
-                {installedAlready && <span className={css.depBadge}>{t('alreadyInstalled')}</span>}
-              </div>
-              <span className={css.storeQuiet}>
-                {renderFavoriteControl(p.url)}
-                {renderPluginMenu(p, menuKey)}
-              </span>
-            </div>
-          </div>
+      <article key={p.url} className={store.card}>
+        <div className={store.identity}>
+          <button type="button" className={store.title} title={p.name} onClick={() => setConfirming(p)}>
+            <PluginMark name={title} icon={p.icon} className={css.discoverMark} />
+            <span>{title}</span>
+          </button>
+          {renderFavoriteControl(p.url)}
         </div>
-        <div className={css.storeCopy}>
-          {(urgent || hostChip.bad) && (
-            <div className={css.storeTools}>
-              {urgent && (
-                <CardTip label={t('cardUrgent')} maxWidth={280}>
-                  <span className={css.depBadge} tabIndex={0}>{t('cardUrgent')}</span>
-                </CardTip>
-              )}
-              {hostChip.bad && (
-                <CardTip label={hostChip.title} maxWidth={320}>
-                  <span
-                    className={`${css.hostRequirement} ${css.hostRequirementBad}`}
-                    data-status={hostChip.status}
-                    tabIndex={0}
-                  >{hostChip.label}</span>
-                </CardTip>
-              )}
-            </div>
-          )}
-          <p className={(urgent || hostChip.bad) ? `${css.storeBlurb} ${css.storeBlurbTight}` : css.storeBlurb}>{desc}</p>
+        {desc !== '' && <p className={store.blurb}>{desc}</p>}
+        <div className={store.actions}>
+          {p.deprecated === true && <span className={store.warning}>{t('deprecatedBadge')}</span>}
+          {hasCardUrgent(p) && <span className={store.warning}>{t('cardUrgent')}</span>}
+          {chip.bad && <span className={store.warning} title={chip.title}>{chip.label}</span>}
+          {!compact && renderPluginMenu(p, menuKey)}
+          {installAction(p, 'store')}
         </div>
         {busy && (
           <div className={css.progress}>
@@ -880,7 +830,7 @@ export function useMarketRender(c: MarketRenderIn) {
             </div>
           </div>
         )}
-      </div>
+      </article>
     )
   }
 

@@ -1,0 +1,190 @@
+.collection,
+.collectionSection,
+.reportBody {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.collection {
+  gap: 20px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.emptyState {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px 16px;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.emptyState p {
+  margin: 0;
+  max-width: 42ch;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px;
+}
+
+.toolbar > :first-child {
+  flex: 1 1 250px;
+  min-width: 0;
+}
+
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gallery.gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr));
+}
+
+.disclosure {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.disclosure > summary {
+  padding: 10px 12px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.disclosure > summary:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+
+.disclosure > summary:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: inherit;
+}
+
+.disclosureWarning {
+  display: block;
+  margin-top: 4px;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.disclosureBody,
+.backupForm,
+.reportBody {
+  padding: 0 12px 12px;
+}
+
+/* The closed disclosure already names and counts the same rows. */
+.stale [data-testid='favorites-stale'] > span:first-child {
+  display: none;
+}
+
+.backupForm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.backupForm p,
+.listHint,
+.reportMeta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.blockedList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.blockedItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.blockedItem > span {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+}
+
+.diagnosticSummary,
+.reportMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.diagnosticSummary {
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.diagnosticStatus {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.settingsGroup {
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.settingsGroup > summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.settingsGroup > summary:hover {
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.settingsGroup > summary:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}

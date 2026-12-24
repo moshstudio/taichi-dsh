@@ -1,5 +1,10 @@
 /** Ambient declarations for the browser client bundle. */
 
+// Only the portal API is used by the marketplace's host overlay.
+declare module 'react-dom' {
+  export function createPortal(children: import('react').ReactNode, container: Element | DocumentFragment, key?: string | null): import('react').ReactPortal
+}
+
 declare module '*.module.css' {
   const classes: Record<string, string>
   export default classes

@@ -1,6 +1,17 @@
 /** zh/en/ja dictionaries for the market pages and install toast. */
 
 export const zh = {
+  installBusy: '请等待当前安装完成',
+  catalogFacts: '来源与更多信息',
+  diagDetails: '诊断详情',
+  favoritesBrowseDiscover: '去发现',
+  browseAllPlugins: '浏览全部插件',
+  discoverAi: '用 AI 找插件',
+  aiByNeed: '按需求找',
+  aiForMe: '帮我推荐',
+  aiSuggestions: 'AI 建议',
+  keywordSearch: '回到普通搜索',
+  searchSubmit: '搜索',
   updateChecksTitle: "更新检查",
   updateChecksAutomatic: "自动检查更新",
   updateChecksNow: "立即检查",
@@ -1002,6 +1013,17 @@ export const zh = {
 export type MarketKey = keyof typeof zh
 
 export const en: Record<MarketKey, string> = {
+  installBusy: 'Another install is in progress',
+  catalogFacts: 'Source and details',
+  diagDetails: 'Diagnostic details',
+  favoritesBrowseDiscover: 'Explore plugins',
+  browseAllPlugins: 'Browse all plugins',
+  discoverAi: 'Find with AI',
+  aiByNeed: 'By request',
+  aiForMe: 'For me',
+  aiSuggestions: 'AI suggestions',
+  keywordSearch: 'Use keyword search',
+  searchSubmit: 'Search',
   updateChecksTitle: "Update checks",
   updateChecksAutomatic: "Check for updates automatically",
   updateChecksNow: "Check now",
@@ -1983,6 +2005,17 @@ export const en: Record<MarketKey, string> = {
 }
 
 export const ja: Record<MarketKey, string> = {
+  installBusy: '別のインストールの完了をお待ちください',
+  catalogFacts: '出典と詳細',
+  diagDetails: '診断の詳細',
+  favoritesBrowseDiscover: 'プラグインを探す',
+  browseAllPlugins: 'すべてのプラグインを見る',
+  discoverAi: 'AI で探す',
+  aiByNeed: '用途から探す',
+  aiForMe: 'おすすめ',
+  aiSuggestions: 'AI の提案',
+  keywordSearch: 'キーワード検索に戻る',
+  searchSubmit: '検索',
   updateChecksTitle: "更新の確認",
   updateChecksAutomatic: "更新を自動で確認",
   updateChecksNow: "今すぐ確認",

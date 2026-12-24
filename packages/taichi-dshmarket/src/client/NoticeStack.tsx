@@ -4,6 +4,7 @@
 
 import { Children, isValidElement, useState, type ReactElement, type ReactNode } from 'react'
 import css from './Market.module.css'
+import p0b from './MarketP0B.module.css'
 import {
   collapsedNoticeCount,
   noticesForTab,
@@ -51,8 +52,9 @@ export function NoticeStack({ tab, t, children }: { tab: string; t: Translate; c
       {hidden > 0 && (
         <button
           type="button"
-          className={css.noticeMore}
+          className={`${css.noticeMore} ${p0b.noticeMore}`}
           aria-expanded={open}
+          aria-label={`${t('noticesMore').replace('{0}', String(hidden))}${open ? ` · ${t('opClose')}` : ''}`}
           onClick={() => setOpen(value => !value)}
         >{t('noticesMore').replace('{0}', String(hidden))}</button>
       )}

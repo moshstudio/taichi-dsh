@@ -1091,16 +1091,9 @@ const t = props.t
   }, [sortField, sortDir, themeSortField, themeSortDir, favSortField, favSortDir, installedSort])
   /** WebDAV provider-preset dropdown (primitives Menu). */
   const [presetOpen, setPresetOpen] = useState(false)
-  /** Install-command disclosure inside the confirm dialog. */
-  const [cmdOpen, setCmdOpen] = useState(false)
   const [capsOpen, setCapsOpen] = useState(false)
-  // The capability list and the install command start closed for each plugin.
-  // The lines in front of them are already visible; opening the list is a
-  // separate question.
-  useEffect(() => {
-    setCapsOpen(false)
-    setCmdOpen(false)
-  }, [confirming])
+  // Opening a different plugin should not inherit an expanded capability list.
+  useEffect(() => { setCapsOpen(false) }, [confirming])
   /** Per-row "why is it not live" disclosure (installed tab). */
   const [whyOpen, setWhyOpen] = useState<string | null>(null)
   /** Restore-confirm dialog (replaces window.confirm). */
@@ -1323,7 +1316,7 @@ const t = props.t
     blockNoticeDone, blockOpGen, blockedNames, bodyRef, bootId, bootIdRef, brokenPluginNames,
     brokenPlugins, buildsSkipped, busyUrl, cancelling, capsOpen, cat, catalogVersionTip,
     catsFloorRef, catsOpen, catsSentinel, catsStuck, catsWrapRef, checkingUpdates, checkoutRecovery,
-    clearingStale, cmdOpen, collapsedGroups, commentsFor, compatibility, compatibilityDemandOwner,
+    clearingStale, collapsedGroups, commentsFor, compatibility, compatibilityDemandOwner,
     compatibilityNotice, compatibleWithHost, configNamespaceIssues, confirming, creatingGroup, data,
     debuggerLatch, deletingGroup, describePlugin, disabledNames, discoverSearchReset,
     dismissBrokenError, dismissBrokenGen, dismissingBroken, doExportLog, doneUrls, drainingRef,
@@ -1352,7 +1345,7 @@ const t = props.t
     setAgentsConfirm, setAssignFor, setAutoBackup, setBackupBusy, setBackupMessage,
     setBackupRestored, setBlockError, setBlockNotice, setBlockedNames, setBootId, setBrokenPlugins,
     setBuildsSkipped, setBusyUrl, setCancelling, setCapsOpen, setCat, setCatsOpen, setCatsSentinel,
-    setCatsStuck, setCheckingUpdates, setCheckoutRecovery, setClearingStale, setCmdOpen,
+    setCatsStuck, setCheckingUpdates, setCheckoutRecovery, setClearingStale,
     setCollapsedGroups, setCommentsFor, setCompatRetry, setCompatibilityNotice,
     setCompatibleWithHost, setConfirming, setCreatingGroup, setDebuggerLatch, setDeletingGroup,
     setDisabledNames, setDismissBrokenError, setDismissingBroken, setDoneUrls, setEnvFailed,

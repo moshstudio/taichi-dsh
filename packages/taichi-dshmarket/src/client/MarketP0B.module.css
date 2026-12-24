@@ -1,0 +1,37 @@
+/* P0-B visual refinements: scoped, additive styles only. */
+.installedTopRow,
+.installedFilters,
+.tabSearchRow {
+  gap: 8px;
+}
+
+.installedFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.opEntryAlert {
+  border-color: var(--dsw-alias-warning-border, var(--dsw-alias-border));
+}
+
+.opStatusBad {
+  color: var(--dsw-alias-error);
+}
+
+.noticeMore:focus-visible,
+.opEntry:focus-visible {
+  outline: 2px solid var(--dsw-alias-primary);
+  outline-offset: 2px;
+}
+
+.irowActions {
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opEntry,
+  .noticeMore {
+    transition: none;
+  }
+}

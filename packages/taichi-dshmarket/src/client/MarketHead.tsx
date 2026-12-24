@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { Button, Menu, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './Market.module.css'
+import p0b from './MarketP0B.module.css'
 import { OperationsPanel } from './OperationsPanel.tsx'
 import { rememberDismissedHostId } from './dismissed-host.ts'
 import { clearSettled, drop } from './operations.ts'
@@ -283,14 +284,14 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
           </div></Notice>
         )}
         {!marketGone && restartHold !== null && restartHold.boot === bootId && (
-          <div className={css.updateCheckNotice}>
+          <Notice id="restart-hold" severity="blocking" scope="global"><div className={css.updateCheckNotice}>
             <span role="status">{t('restartFirstNote')}</span>
-          </div>
+          </div></Notice>
         )}
         {!marketGone && profileBlocked !== null && (
-          <div className={css.updateCheckNotice}>
+          <Notice id="profile-blocked" severity="blocking" scope="global"><div className={css.updateCheckNotice}>
             <span role="status">{profileBlockedText(profileBlocked, t)}</span>
-          </div>
+          </div></Notice>
         )}
         {!envReady && (
           <Notice id="env" severity="blocking" scope="global"><div className={css.banner}>
