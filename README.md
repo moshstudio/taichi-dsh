@@ -6,7 +6,7 @@
 <p align="center">
   <strong>太极-dsh</strong> 由陌上网络维护，是基于 DeepSeek Harness 的跨平台桌面 Agent 应用。<br />
   官网：<a href="https://moshangwangluo.com">moshangwangluo.com</a> ·
-  源码：<a href="https://github.com/moshstudio/dsh-desktop">github.com/moshstudio/dsh-desktop</a>
+  源码：<a href="https://github.com/moshstudio/taichi-dsh">github.com/moshstudio/taichi-dsh</a>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 已安装的 macOS、Windows 包会自动检查更新。未签名发布也会写入更新源并先按比例放开，再扩大到全部安装。操作步骤见 [未签名更新指引](docs/unsigned-update-guide.zh.md)。
 
-Windows 在你同意后下载安装包并重启升级。macOS 打开对应安装包的下载链接，不在应用内替换。已发布的安装包也会出现在 [GitHub Releases](https://github.com/moshstudio/dsh-desktop/releases)。没有代码签名证书时，在 Actions 里选择 `unsigned`、平台 `all` 并填写版本号；macOS 与 Windows 可能会提示未知发布者。问题与贡献请使用 [Issues](https://github.com/moshstudio/dsh-desktop/issues)。
+Windows 在你同意后下载安装包并重启升级。macOS 打开对应安装包的下载链接，不在应用内替换。已发布的安装包也会出现在 [GitHub Releases](https://github.com/moshstudio/taichi-dsh/releases)。没有代码签名证书时，在 Actions 里选择 `unsigned`、平台 `all` 并填写版本号；macOS 与 Windows 可能会提示未知发布者。问题与贡献请使用 [Issues](https://github.com/moshstudio/taichi-dsh/issues)。
 
 ## 太极-dsh 带来了什么
 

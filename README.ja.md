@@ -6,7 +6,7 @@
 <p align="center">
   <strong>太极-dsh</strong> は、陌上网络が DeepSeek Harness を基盤に維持しているクロスプラットフォームのデスクトップ Agent アプリケーションです。<br />
   公式サイト：<a href="https://moshangwangluo.com">moshangwangluo.com</a> ·
-  ソース：<a href="https://github.com/moshstudio/dsh-desktop">github.com/moshstudio/dsh-desktop</a>
+  ソース：<a href="https://github.com/moshstudio/taichi-dsh">github.com/moshstudio/taichi-dsh</a>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@ DeepSeek Harness を基盤に、アカウントとモデルゲートウェイ、
 
 インストール済みの macOS と Windows は自動的に更新を確認します。リリースは、まず一部のインストールへ段階的に配信してから全体へ広げることができます。
 
-Windows は同意後にインストーラーをダウンロードして再起動します。macOS は対応するインストーラーのダウンロードリンクを開き、アプリ内では置き換えません。公開済みインストーラーは [GitHub Releases](https://github.com/moshstudio/dsh-desktop/releases) にも添付されます。不具合と貢献は [Issues](https://github.com/moshstudio/dsh-desktop/issues) を使ってください。
+Windows は同意後にインストーラーをダウンロードして再起動します。macOS は対応するインストーラーのダウンロードリンクを開き、アプリ内では置き換えません。公開済みインストーラーは [GitHub Releases](https://github.com/moshstudio/taichi-dsh/releases) にも添付されます。不具合と貢献は [Issues](https://github.com/moshstudio/taichi-dsh/issues) を使ってください。
 
 ## 太极-dsh が追加する機能
 

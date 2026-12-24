@@ -6,7 +6,7 @@
 <p align="center">
   <strong>太极-dsh</strong> is a cross-platform desktop Agent app maintained by 陌上网络 on DeepSeek Harness.<br />
   Website: <a href="https://moshangwangluo.com">moshangwangluo.com</a> ·
-  Source: <a href="https://github.com/moshstudio/dsh-desktop">github.com/moshstudio/dsh-desktop</a>
+  Source: <a href="https://github.com/moshstudio/taichi-dsh">github.com/moshstudio/taichi-dsh</a>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@ Built on DeepSeek Harness, with a built-in account and model gateway, plugin mar
 
 Installed macOS and Windows builds check for updates automatically. A release can roll out to a percentage of installs before it opens to everyone.
 
-On Windows, the app downloads the installer and restarts only after you agree. On macOS, it opens the installer download link and does not replace the app in place. Published installers are also attached to [GitHub Releases](https://github.com/moshstudio/dsh-desktop/releases). Use [Issues](https://github.com/moshstudio/dsh-desktop/issues) for bugs and contributions.
+On Windows, the app downloads the installer and restarts only after you agree. On macOS, it opens the installer download link and does not replace the app in place. Published installers are also attached to [GitHub Releases](https://github.com/moshstudio/taichi-dsh/releases). Use [Issues](https://github.com/moshstudio/taichi-dsh/issues) for bugs and contributions.
 
 ## What 太极-dsh adds
 
